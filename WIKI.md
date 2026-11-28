@@ -22,8 +22,13 @@ El sistema utiliza un esquema relacional optimizado con las siguientes entidades
 |---|---|
 | `sales` | Cabecera de transacciones completadas. |
 | `sale_items` | Detalles de cada ítem vendido (captura precio y margen histórico). |
-| `payments` | Registro multimoneda (USD, BS, COP) de cada pago de una venta. |
-| `exchange_rates` | Historial de tasas de cambio (BCV, Paralelo, etc.). |
+| `payments` | Registro multimoneda (USD, BS) de cada pago de una venta. |
+| `exchange_rates` | Historial de tasas de cambio (BCV, Paralelo/USDT). |
+| `sale_returns` / `sale_return_items` | Registro de devoluciones parciales/totales y notas de crédito. |
+| `sale_exchanges` / `sale_exchange_items_*` | Registro de cambios de productos (devueltos vs. entregados y diferencia). |
+| `deliveries` | Control de envíos, repartidores asignados y costos de delivery. |
+| `web_orders` / `web_order_items` | Pedidos realizados desde el catálogo público web. |
+| `settings` | Configuración dinámica persistente (JSON key-value) para datos de negocio, cuentas de pago y tarifas. |
 
 ### Flujo de Compras e Inventario
 | Tabla | Propósito |
@@ -57,6 +62,19 @@ Esto garantiza que el reporte refleje la realidad de los pagos recibidos si hubo
 
 ### `/pos` (en `/sales`)
 - `POST /`: Registra una nueva venta, resta stock automáticamente, crea registros de pago y genera el comprobante digital.
+- `POST /{id}/returns`: Procesa una devolución parcial o total, reingresa stock al inventario y genera código de nota de crédito.
+- `POST /{id}/exchanges`: Procesa un cambio de productos (entradas y salidas de stock y cálculo de diferencia).
+
+### `/rates`
+- `GET /`: Lista las tasas registradas (BCV y Paralelo/USDT).
+- `POST /refresh`: Sincroniza las tasas actualizadas desde los proveedores configurados.
+
+### `/settings`
+- `GET /public/config`: Devuelve la proyección pública de configuración (`business`, `payment_methods`, `delivery_fees`). Endpoint público y seguro para autopago y comprobantes.
+- `GET /`: Lista todas las configuraciones en base de datos (requiere autenticación).
+- `GET /{key}`: Obtiene una configuración específica por clave.
+- `PUT /{key}`: Actualiza o inserta un registro de clave validada en la lista permitida (`ALLOWED_SETTING_KEYS`).
+- `PUT /business-config`: Endpoint integral administrativo (requiere rol `ADMIN`) para actualizar información comercial, pasarelas de pago digitales y costos de despacho. Valida schemas Pydantic y actualiza atómicamente la tabla `settings`.
 
 ---
 

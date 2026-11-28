@@ -93,16 +93,48 @@ La seguridad es el pilar de **Viveres App**. Hemos implementado estándares de n
    R2_ENDPOINT=https://xxx.r2.cloudflarestorage.com
    R2_PUBLIC_URL=https://pub-xxx.r2.dev
    
-   # White-Label Config
+   # White-Label Config (Valores por defecto si no existen en Base de Datos)
    BUSINESS_NAME="Mi Negocio"
    BUSINESS_PHONE="+584120000000"
    BUSINESS_ADDRESS="Calle Falsa 123"
    ```
 
+   > **Nota sobre Configuración Dinámica:** Los datos comerciales (nombre, RIF, teléfono, dirección, redes), métodos de pago (Pago Móvil, Zelle, Binance, Zinli, PayPal, AirTM) y tarifas de delivery se administran directamente desde la interfaz web (`/settings`) y se persisten en la tabla `settings` de PostgreSQL. Las variables en `.env` sirven únicamente como fallback de arranque inicial.
+
 4. **Levantar el Servidor:**
    ```bash
    uvicorn app.main:app --reload
    ```
+
+---
+
+## ⚙️ Módulo de Configuración Dinámica (`/api/v1/settings`)
+
+El sistema incluye persistencia de configuración del negocio para eliminar la necesidad de editar archivos `.env` por cliente:
+- `GET /api/v1/settings/public/config`: Endpoint público y ligero (cacheable) que expone únicamente información segura (datos comerciales, métodos de pago activos para QR/autopago y tarifas de delivery). **Nunca expone credenciales, tokens JWT ni URLs de base de datos.**
+- `PUT /api/v1/settings/business-config`: Endpoint restringido exclusivamente a administradores (`verify_roles([UserRole.ADMIN])`) para modificar y persistir en base de datos la información comercial, cuentas de pago y tarifas de envío en tiempo real.
+- **Fallback transparente:** Si la base de datos no tiene una clave registrada aún, el controlador resuelve automáticamente los valores configurados en `.env`.
+
+---
+
+## 🌐 Exponer Backend Local con Cloudflare Tunnel (Frontend en la Nube)
+
+Si deseas mantener el **backend y la base de datos corriendo localmente** (on-premise) mientras el **frontend está desplegado en la nube** (por ejemplo, en Vercel), puedes usar **Cloudflare Tunnel (`cloudflared`)** para exponer `http://localhost:8000` mediante HTTPS cifrado sin abrir puertos en tu router:
+
+1. **Instalación como Servicio de Windows (Permanente y Automático):**
+   Para que el túnel **nunca se caiga** y arranque solo al iniciar Windows:
+   ```powershell
+   # Desde el panel Zero Trust (Tunnels), copia el comando de conector:
+   cloudflared.exe service install <TOKEN_DEL_TUNNEL>
+   ```
+   Esto crea el servicio `Cloudflared` en Windows que se auto-recupera de reinicios o fallas eléctricas.
+2. **Asociar Ruta Pública en Cloudflare Zero Trust:**
+   - En la pestaña **Public Hostnames** del túnel:
+     - Subdominio: `api.tudominio.com`
+     - Servicio: `HTTP` -> `localhost:8000`
+3. **Configurar CORS y Frontend:**
+   - En `backend/.env`, incluir el dominio del frontend en la nube en `BACKEND_CORS_ORIGINS`.
+   - En el frontend (Vercel), configurar `NEXT_PUBLIC_API_URL=https://api.tudominio.com/api/v1`.
 
 ---
 

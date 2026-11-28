@@ -12,6 +12,7 @@ from app.api import deps
 from app.models.customer import Customer
 from app.models.product import Product
 from app.services.report_service import report_service
+from app.controllers.setting_controller import SettingController
 from datetime import date, datetime
 from typing import Optional
 import io
@@ -451,14 +452,18 @@ async def generate_store_qr(
 
 @router.get("/payment-qr/pago-movil")
 async def generate_pago_movil_qr(
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
 ):
+    cfg = await SettingController.get_resolved_config(db)
+    pm = cfg.payment_methods.pago_movil
+    biz = cfg.business_info
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=letter)
     width, height = letter
 
-    # Format data for QR — texto plano legible por apps bancarias venezolanas
-    bank_code = settings.PAGO_MOVIL_BANCO
+    # Format data for QR — texto plano estándar legible por apps bancarias
+    bank_code = pm.banco or "0102"
     bank_names_map = {
         "0102": "Banco de Venezuela",
         "0108": "Provincial",
@@ -480,18 +485,15 @@ async def generate_pago_movil_qr(
         "0196": "Mi Banco",
     }
     bank_name_str = bank_names_map.get(bank_code, bank_code)
-    # Formato de texto plano estándar que la mayoría de apps bancarias venezolanas
-    # (BDV, Bancamiga, Banesco, etc.) pueden parsear para autocompletar pago móvil
     qr_data = (
         f"Pago Movil\n"
         f"Banco: {bank_name_str} ({bank_code})\n"
-        f"Telefono: {settings.PAGO_MOVIL_TELEFONO}\n"
-        f"Cedula/RIF: {settings.PAGO_MOVIL_RIF_CI}\n"
-        f"Titular: {settings.PAGO_MOVIL_NOMBRE}"
+        f"Telefono: {pm.telefono}\n"
+        f"Cedula/RIF: {pm.rif_ci}\n"
+        f"Titular: {pm.nombre}"
     )
 
-    
-    qr = qrcode.QRCode(box_size=10, border=2)
+    qr = qrcode.QRCode(box_size=10, border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
     qr.add_data(qr_data)
     qr.make(fit=True)
     img = qr.make_image(fill_color="black", back_color="white")
@@ -500,76 +502,101 @@ async def generate_pago_movil_qr(
     img.save(img_buffer)
     img_buffer.seek(0)
 
-    # Draw layout
-    c.setFillColor(colors.HexColor("#4F46E5"))
-    c.rect(0, height - 120, width, 120, fill=True, stroke=False)
-    
-    c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 26)
-    c.drawCentredString(width / 2, height - 60, "FICHA DE PAGO MÓVIL")
-    c.setFont("Helvetica", 14)
-    c.drawCentredString(width / 2, height - 90, settings.BUSINESS_NAME.upper())
+    # 1. Background clean white
+    c.setFillColor(colors.HexColor("#FFFFFF"))
+    c.rect(0, 0, width, height, fill=True, stroke=False)
 
-    # QR code
-    qr_size = 280
+    # 2. Header Bar with Deep Indigo
+    c.setFillColor(colors.HexColor("#312E81"))
+    c.rect(0, height - 125, width, 125, fill=True, stroke=False)
+
+    c.setFillColor(colors.HexColor("#4F46E5"))
+    c.rect(0, height - 128, width, 3, fill=True, stroke=False)
+
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 24)
+    c.drawCentredString(width / 2, height - 52, "FICHA OFICIAL DE PAGO MÓVIL")
+
+    c.setFont("Helvetica-Bold", 14)
+    c.drawCentredString(width / 2, height - 80, (biz.name or "VIVERES APP").upper())
+
+    c.setFont("Helvetica", 10)
+    rif_text = f"RIF: {biz.rif}" if biz.rif else ""
+    phone_text = f" • Telf: {biz.phone}" if biz.phone else ""
+    c.drawCentredString(width / 2, height - 100, f"{rif_text}{phone_text}")
+
+    # 3. QR Card Container
+    qr_card_w = 320
+    qr_card_h = 320
+    x_qr_card = (width - qr_card_w) / 2
+    y_qr_card = height - 150 - qr_card_h
+
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.setLineWidth(1.5)
+    c.roundRect(x_qr_card, y_qr_card, qr_card_w, qr_card_h, 16, fill=True, stroke=True)
+
+    # Top mini-badge in QR card
+    c.setFillColor(colors.HexColor("#EEF2FF"))
+    c.setStrokeColor(colors.HexColor("#C7D2FE"))
+    c.roundRect(x_qr_card + 35, y_qr_card + qr_card_h - 28, qr_card_w - 70, 20, 10, fill=True, stroke=True)
+    c.setFillColor(colors.HexColor("#4338CA"))
+    c.setFont("Helvetica-Bold", 9)
+    c.drawCentredString(width / 2, y_qr_card + qr_card_h - 22, "ESCANEA CON TU BANCA MÓVIL")
+
+    # QR Image
+    qr_size = 250
     x_qr = (width - qr_size) / 2
-    y_qr = height - 160 - qr_size
+    y_qr = y_qr_card + 20
     c.drawImage(ImageReader(img_buffer), x_qr, y_qr, width=qr_size, height=qr_size)
 
-    # Details panel background
-    c.setFillColor(colors.HexColor("#F9FAFB"))
-    c.roundRect(80, 80, width - 160, 180, 15, fill=True, stroke=True)
-    c.setStrokeColor(colors.HexColor("#E5E7EB"))
+    # 4. Details Panel Background
+    details_w = width - 120
+    details_h = 160
+    x_details = 60
+    y_details = y_qr_card - details_h - 20
 
-    # Details text
-    c.setFillColor(colors.HexColor("#1F2937"))
-    c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(width / 2, 230, "DATOS DE PAGO")
+    c.setFillColor(colors.HexColor("#F1F5F9"))
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setLineWidth(1)
+    c.roundRect(x_details, y_details, details_w, details_h, 14, fill=True, stroke=True)
 
-    y_text = 200
-    
-    bank_names = {
-        "0102": "Banco de Venezuela (0102)",
-        "0108": "Provincial (0108)",
-        "0105": "Mercantil (0105)",
-        "0134": "Banesco (0134)",
-        "0191": "BNC (0191)",
-        "0172": "Bancamiga (0172)",
-        "0114": "Bancaribe (0114)",
-        "0115": "Exterior (0115)",
-        "0128": "Caroní (0128)",
-        "0151": "Fondo Común (0151)",
-        "0163": "Del Tesoro (0163)",
-        "0166": "Agrícola (0166)",
-        "0168": "Bancrecer (0168)",
-        "0171": "Activo (0171)",
-        "0174": "Banplus (0174)",
-        "0175": "Bicentenario (0175)",
-        "0177": "Banfanb (0177)",
-        "0196": "Mi Banco (0196)",
-    }
-    bank_display = bank_names.get(settings.PAGO_MOVIL_BANCO, f"Código Banco: {settings.PAGO_MOVIL_BANCO}")
+    # Header inside details box
+    c.setFillColor(colors.HexColor("#1E293B"))
+    c.setFont("Helvetica-Bold", 13)
+    c.drawString(x_details + 25, y_details + details_h - 26, "DATOS PARA TRANSFERENCIA MANUAL")
 
-    details = [
-        ("Banco:", bank_display),
-        ("Teléfono:", settings.PAGO_MOVIL_TELEFONO),
-        ("C.I. / RIF:", settings.PAGO_MOVIL_RIF_CI),
-        ("Titular:", settings.PAGO_MOVIL_NOMBRE),
+    # Decorative separator line
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.line(x_details + 25, y_details + details_h - 34, x_details + details_w - 25, y_details + details_h - 34)
+
+    bank_display = f"{bank_name_str} ({bank_code})"
+
+    items = [
+        ("BANCO DESTINO:", bank_display),
+        ("TELÉFONO:", pm.telefono or "No configurado"),
+        ("CÉDULA / RIF:", pm.rif_ci or "No configurado"),
+        ("TITULAR:", pm.nombre or (biz.name or "Comercio")),
     ]
 
-    for label, val in details:
-        c.setFont("Helvetica-Bold", 12)
+    y_row = y_details + details_h - 60
+    for label, val in items:
+        c.setFont("Helvetica-Bold", 10.5)
         c.setFillColor(colors.HexColor("#4F46E5"))
-        c.drawString(120, y_text, label)
-        c.setFont("Helvetica", 12)
-        c.setFillColor(colors.HexColor("#1F2937"))
-        c.drawString(240, y_text, val)
-        y_text -= 25
+        c.drawString(x_details + 30, y_row, label)
 
-    # Footer
-    c.setFillColor(colors.HexColor("#9CA3AF"))
-    c.setFont("Helvetica-Oblique", 11)
-    c.drawCentredString(width / 2, 40, "¡Gracias por su compra! Por favor envíe el capture del pago para verificar.")
+        c.setFont("Helvetica-Bold", 11)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawString(x_details + 180, y_row, val)
+        y_row -= 25
+
+    # 5. Footer info
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.setFont("Helvetica-Bold", 10)
+    c.drawCentredString(width / 2, 45, "¡Gracias por su compra! Por favor envíe el capture de su comprobante al WhatsApp.")
+    c.setFont("Helvetica", 8.5)
+    c.setFillColor(colors.HexColor("#94A3B8"))
+    c.drawCentredString(width / 2, 30, f"{biz.name} • Sistema de Gestión y Ventas")
 
     c.showPage()
     c.save()
@@ -584,151 +611,242 @@ async def generate_pago_movil_qr(
 
 @router.get("/payment-qr/digital")
 async def generate_digital_qr(
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
 ):
+    cfg = await SettingController.get_resolved_config(db)
+    pm = cfg.payment_methods
+    biz = cfg.business_info
+
+    paypal_email = (pm.paypal.correo or "").strip()
+    binance_id = (pm.binance.pay_id or pm.binance.info or "").strip()
+    zinli_email = (pm.zinli.correo or pm.zinli.info or "").strip()
+    airtm_email = (pm.airtm.correo or "").strip()
+
+    # Construir lista de métodos digitales activos dinámicamente
+    active_methods = []
+
+    if binance_id:
+        active_methods.append({
+            "name": "Binance Pay",
+            "type": "binance",
+            "header_bg": "#D97706",
+            "badge_bg": "#FEF3C7",
+            "badge_text": "#92400E",
+            "badge": "USDT / Crypto",
+            "qr_data": binance_id,
+            "label": "Pay ID / Cuenta:",
+            "val": binance_id,
+            "note": pm.binance.extra or "Pagos instantáneos sin comisión vía Binance Pay",
+        })
+
+    if zinli_email:
+        active_methods.append({
+            "name": "Zinli",
+            "type": "zinli",
+            "header_bg": "#6B31F7",
+            "badge_bg": "#EDE9FE",
+            "badge_text": "#5B21B6",
+            "badge": "USD Billetera",
+            "qr_data": f"mailto:{zinli_email}",
+            "label": "Correo Zinli:",
+            "val": zinli_email,
+            "note": pm.zinli.extra or "Transferencia directa entre billeteras Zinli",
+        })
+
+    if paypal_email:
+        paypal_link = f"https://www.paypal.com/paypalme/{paypal_email.split('@')[0]}" if "@" in paypal_email else paypal_email
+        active_methods.append({
+            "name": "PayPal",
+            "type": "paypal",
+            "header_bg": "#003087",
+            "badge_bg": "#DBEAFE",
+            "badge_text": "#1E40AF",
+            "badge": "USD Internacional",
+            "qr_data": paypal_link if paypal_link.startswith("http") else f"mailto:{paypal_email}",
+            "label": "Correo PayPal:",
+            "val": paypal_email,
+            "note": "Enviar como pago a amigos o familiares sin comisión",
+        })
+
+    if airtm_email:
+        active_methods.append({
+            "name": "Airtm",
+            "type": "airtm",
+            "header_bg": "#007A87",
+            "badge_bg": "#CCFBF1",
+            "badge_text": "#115E59",
+            "badge": "AirUSD",
+            "qr_data": f"mailto:{airtm_email}",
+            "label": "Correo Airtm:",
+            "val": airtm_email,
+            "note": "Envío directo a cuenta Airtm del comercio",
+        })
+
+    # Si ninguno está configurado aún en BD, incluir muestras guiadas
+    if not active_methods:
+        active_methods = [
+            {
+                "name": "Binance Pay",
+                "type": "binance",
+                "header_bg": "#D97706",
+                "badge_bg": "#FEF3C7",
+                "badge_text": "#92400E",
+                "badge": "USDT",
+                "qr_data": "Binance Pay ID no configurado",
+                "label": "Pay ID:",
+                "val": "Configure su Pay ID en Configuración",
+                "note": "Acepta criptoactivos en dólares USDT",
+            },
+            {
+                "name": "Zinli",
+                "type": "zinli",
+                "header_bg": "#6B31F7",
+                "badge_bg": "#EDE9FE",
+                "badge_text": "#5B21B6",
+                "badge": "USD",
+                "qr_data": "Zinli no configurado",
+                "label": "Correo Zinli:",
+                "val": "Configure su correo en Configuración",
+                "note": "Acepta pagos con tarjeta virtual Zinli",
+            }
+        ]
+
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=letter)
     width, height = letter
 
-    # 1. Paypal QR
-    paypal_data = f"https://www.paypal.com/paypalme/{settings.PAYPAL_CORREO.split('@')[0]}" if "@" in settings.PAYPAL_CORREO else settings.PAYPAL_CORREO
-    if not paypal_data.startswith("http"):
-        paypal_data = f"mailto:{settings.PAYPAL_CORREO}"
-        
-    qr_paypal = qrcode.QRCode(box_size=5, border=2)
-    qr_paypal.add_data(paypal_data)
-    qr_paypal.make(fit=True)
-    img_paypal = qr_paypal.make_image(fill_color="black", back_color="white")
-    
-    img_buffer_paypal = io.BytesIO()
-    img_paypal.save(img_buffer_paypal)
-    img_buffer_paypal.seek(0)
+    # Fondo blanco limpio
+    c.setFillColor(colors.HexColor("#FFFFFF"))
+    c.rect(0, 0, width, height, fill=True, stroke=False)
 
-    # 2. Binance QR
-    binance_data = settings.BINANCE_PAY_ID
-    qr_binance = qrcode.QRCode(box_size=5, border=2)
-    qr_binance.add_data(binance_data)
-    qr_binance.make(fit=True)
-    img_binance = qr_binance.make_image(fill_color="black", back_color="white")
-    
-    img_buffer_binance = io.BytesIO()
-    img_binance.save(img_buffer_binance)
-    img_buffer_binance.seek(0)
-
-    # 3. Zinli QR
-    zinli_data = f"mailto:{settings.ZINLI_CORREO}"
-    qr_zinli = qrcode.QRCode(box_size=5, border=2)
-    qr_zinli.add_data(zinli_data)
-    qr_zinli.make(fit=True)
-    img_zinli = qr_zinli.make_image(fill_color="black", back_color="white")
-    
-    img_buffer_zinli = io.BytesIO()
-    img_zinli.save(img_buffer_zinli)
-    img_buffer_zinli.seek(0)
-
-    # 4. Airtm QR
-    airtm_data = f"mailto:{settings.AIRTM_CORREO}"
-    qr_airtm = qrcode.QRCode(box_size=5, border=2)
-    qr_airtm.add_data(airtm_data)
-    qr_airtm.make(fit=True)
-    img_airtm = qr_airtm.make_image(fill_color="black", back_color="white")
-    
-    img_buffer_airtm = io.BytesIO()
-    img_airtm.save(img_buffer_airtm)
-    img_buffer_airtm.seek(0)
-
-    # Draw layout
+    # Barra superior
     c.setFillColor(colors.HexColor("#0F172A"))
-    c.rect(0, height - 100, width, 100, fill=True, stroke=False)
-    
+    c.rect(0, height - 110, width, 110, fill=True, stroke=False)
+
+    c.setFillColor(colors.HexColor("#38BDF8"))
+    c.rect(0, height - 113, width, 3, fill=True, stroke=False)
+
     c.setFillColor(colors.white)
     c.setFont("Helvetica-Bold", 22)
-    c.drawCentredString(width / 2, height - 50, "MÉTODOS DE PAGO INTERNACIONAL")
-    c.setFont("Helvetica", 12)
-    c.drawCentredString(width / 2, height - 75, settings.BUSINESS_NAME.upper())
+    c.drawCentredString(width / 2, height - 48, "MÉTODOS DE PAGO INTERNACIONAL")
 
-    col_width = width / 2
-    qr_size = 140
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(width / 2, height - 72, (biz.name or "VIVERES APP").upper())
 
-    # ---- FILA 1: PayPal & Binance Pay ----
-    # PayPal (Col 1, Fila 1)
-    c.setFillColor(colors.HexColor("#003087"))
-    c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(col_width / 2, height - 130, "PayPal")
-    
-    x_paypal = (col_width - qr_size) / 2
-    y_paypal = height - 145 - qr_size
-    c.drawImage(ImageReader(img_buffer_paypal), x_paypal, y_paypal, width=qr_size, height=qr_size)
-    
-    c.setFillColor(colors.HexColor("#475569"))
-    c.setFont("Helvetica-Bold", 10)
-    c.drawCentredString(col_width / 2, y_paypal - 15, "Correo PayPal:")
-    c.setFont("Helvetica", 10)
-    c.drawCentredString(col_width / 2, y_paypal - 30, settings.PAYPAL_CORREO)
+    c.setFont("Helvetica", 9.5)
+    c.setFillColor(colors.HexColor("#94A3B8"))
+    c.drawCentredString(width / 2, height - 90, "Criptomonedas y Billeteras Digitales en Dólares (USD / USDT)")
 
-    # Binance Pay (Col 2, Fila 1)
-    c.setFillColor(colors.HexColor("#F0B90B"))
-    c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(col_width + (col_width / 2), height - 130, "Binance Pay")
-    
-    x_binance = col_width + (col_width - qr_size) / 2
-    y_binance = height - 145 - qr_size
-    c.drawImage(ImageReader(img_buffer_binance), x_binance, y_binance, width=qr_size, height=qr_size)
-    
-    c.setFillColor(colors.HexColor("#475569"))
-    c.setFont("Helvetica-Bold", 10)
-    c.drawCentredString(col_width + (col_width / 2), y_binance - 15, "Binance Pay ID:")
-    c.setFont("Helvetica", 10)
-    c.drawCentredString(col_width + (col_width / 2), y_binance - 30, settings.BINANCE_PAY_ID)
+    # Renderizado Dinámico de Métodos Activos
+    num_m = len(active_methods)
+    card_margin_x = 35
+    usable_w = width - (card_margin_x * 2)
 
-    # ---- FILA 2: Zinli & Airtm ----
-    # Zinli (Col 1, Fila 2)
-    c.setFillColor(colors.HexColor("#5D3FD3"))
-    c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(col_width / 2, y_paypal - 70, "Zinli")
-    
-    x_zinli = (col_width - qr_size) / 2
-    y_zinli = y_paypal - 85 - qr_size
-    c.drawImage(ImageReader(img_buffer_zinli), x_zinli, y_zinli, width=qr_size, height=qr_size)
-    
-    c.setFillColor(colors.HexColor("#475569"))
-    c.setFont("Helvetica-Bold", 10)
-    c.drawCentredString(col_width / 2, y_zinli - 15, "Correo Zinli:")
-    c.setFont("Helvetica", 10)
-    c.drawCentredString(col_width / 2, y_zinli - 30, settings.ZINLI_CORREO)
+    if num_m == 1:
+        card_w = min(usable_w, 380)
+        card_h = 360
+        x_start = (width - card_w) / 2
+        y_start = height - 140 - card_h
+        slots = [(x_start, y_start, card_w, card_h)]
+        qr_dim = 180
+    elif num_m == 2:
+        gap = 20
+        card_w = (usable_w - gap) / 2
+        card_h = 370
+        slots = [
+            (card_margin_x, height - 140 - card_h, card_w, card_h),
+            (card_margin_x + card_w + gap, height - 140 - card_h, card_w, card_h)
+        ]
+        qr_dim = 160
+    else:
+        gap_x = 18
+        gap_y = 16
+        card_w = (usable_w - gap_x) / 2
+        card_h = 240
+        y_top = height - 130 - card_h
+        y_bottom = y_top - card_h - gap_y
+        slots = [
+            (card_margin_x, y_top, card_w, card_h),
+            (card_margin_x + card_w + gap_x, y_top, card_w, card_h),
+            (card_margin_x, y_bottom, card_w, card_h),
+            (card_margin_x + card_w + gap_x, y_bottom, card_w, card_h),
+        ]
+        qr_dim = 115
 
-    # Airtm (Col 2, Fila 2)
-    c.setFillColor(colors.HexColor("#007A87"))
-    c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(col_width + (col_width / 2), y_paypal - 70, "Airtm")
-    
-    x_airtm = col_width + (col_width - qr_size) / 2
-    y_airtm = y_paypal - 85 - qr_size
-    c.drawImage(ImageReader(img_buffer_airtm), x_airtm, y_airtm, width=qr_size, height=qr_size)
-    
-    c.setFillColor(colors.HexColor("#475569"))
-    c.setFont("Helvetica-Bold", 10)
-    c.drawCentredString(col_width + (col_width / 2), y_airtm - 15, "Correo Airtm:")
-    c.setFont("Helvetica", 10)
-    c.drawCentredString(col_width + (col_width / 2), y_airtm - 30, settings.AIRTM_CORREO)
+    for idx, m in enumerate(active_methods[:4]):
+        cx, cy, cw, ch = slots[idx]
 
-    # Line dividers
-    c.setStrokeColor(colors.HexColor("#E2E8F0"))
-    c.setLineWidth(1)
-    c.line(col_width, height - 100, col_width, 160)
-    c.line(40, y_paypal - 45, width - 40, y_paypal - 45)
+        # Card container
+        c.setFillColor(colors.HexColor("#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#E2E8F0"))
+        c.setLineWidth(1)
+        c.roundRect(cx, cy, cw, ch, 12, fill=True, stroke=True)
 
-    # Info box at bottom
-    c.setFillColor(colors.HexColor("#F8FAFC"))
-    c.roundRect(50, 45, width - 100, 85, 10, fill=True, stroke=True)
-    c.setStrokeColor(colors.HexColor("#E2E8F0"))
-    
+        # Header card strip
+        c.setFillColor(colors.HexColor(m["header_bg"]))
+        c.roundRect(cx, cy + ch - 34, cw, 34, 12, fill=True, stroke=False)
+        c.rect(cx, cy + ch - 34, cw, 12, fill=True, stroke=False)
+
+        # Title
+        c.setFillColor(colors.white)
+        c.setFont("Helvetica-Bold", 13)
+        c.drawString(cx + 14, cy + ch - 22, m["name"])
+
+        # Badge
+        badge_w = 80
+        c.setFillColor(colors.HexColor(m["badge_bg"]))
+        c.roundRect(cx + cw - badge_w - 10, cy + ch - 26, badge_w, 18, 9, fill=True, stroke=False)
+        c.setFillColor(colors.HexColor(m["badge_text"]))
+        c.setFont("Helvetica-Bold", 7.5)
+        c.drawCentredString(cx + cw - (badge_w / 2) - 10, cy + ch - 18, m["badge"])
+
+        # Generate QR
+        qr_obj = qrcode.QRCode(box_size=5, border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
+        qr_obj.add_data(m["qr_data"])
+        qr_obj.make(fit=True)
+        img_obj = qr_obj.make_image(fill_color="black", back_color="white")
+        qr_buf = io.BytesIO()
+        img_obj.save(qr_buf)
+        qr_buf.seek(0)
+
+        # Draw QR
+        x_qr = cx + (cw - qr_dim) / 2
+        y_qr = cy + ch - 34 - qr_dim - 10
+        c.drawImage(ImageReader(qr_buf), x_qr, y_qr, width=qr_dim, height=qr_dim)
+
+        # Label and Value
+        c.setFillColor(colors.HexColor("#64748B"))
+        c.setFont("Helvetica-Bold", 8.5)
+        c.drawCentredString(cx + (cw / 2), y_qr - 14, m["label"])
+
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont("Helvetica-Bold", 10.5)
+        val_str = m["val"]
+        if len(val_str) > 28:
+            val_str = val_str[:26] + "..."
+        c.drawCentredString(cx + (cw / 2), y_qr - 28, val_str)
+
+        # Note
+        c.setFillColor(colors.HexColor("#94A3B8"))
+        c.setFont("Helvetica-Oblique", 7.5)
+        c.drawCentredString(cx + (cw / 2), y_qr - 40, m["note"][:45])
+
+    # Bottom Instructions Box
+    inst_h = 60
+    inst_y = 35
+    c.setFillColor(colors.HexColor("#F1F5F9"))
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(card_margin_x, inst_y, usable_w, inst_h, 10, fill=True, stroke=True)
+
     c.setFillColor(colors.HexColor("#1E293B"))
-    c.setFont("Helvetica-Bold", 11)
-    c.drawCentredString(width / 2, 105, "INSTRUCCIONES DE PAGO")
-    c.setFont("Helvetica", 9)
-    c.drawCentredString(width / 2, 85, "1. Abre la aplicación de tu billetera y escanea el código correspondiente.")
-    c.drawCentredString(width / 2, 68, "2. Introduce el monto a pagar en dólares y envía el capture al comercio.")
+    c.setFont("Helvetica-Bold", 9.5)
+    c.drawCentredString(width / 2, inst_y + 42, "INSTRUCCIONES PARA PAGOS DIGITALES")
+
+    c.setFont("Helvetica", 8)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawCentredString(width / 2, inst_y + 26, "1. Abre tu aplicación (Binance, Zinli, PayPal o Airtm) y escanea el código correspondiente.")
+    c.drawCentredString(width / 2, inst_y + 13, "2. Realiza el pago por el monto acordado en dólares y envía el capture al WhatsApp del comercio.")
 
     c.showPage()
     c.save()
