@@ -117,6 +117,17 @@ El sistema incluye persistencia de configuración del negocio para eliminar la n
 
 ---
 
+## 💾 Módulo de Respaldos Automáticos (`/api/v1/backups`)
+
+El servidor incluye un motor asíncrono de copias de seguridad nativas con **`pg_dump` (PostgreSQL 17)**:
+- **Programación Diaria (8:00 AM por defecto):** Una tarea ligera en el `lifespan` de FastAPI verifica cada 15 minutos si corresponde generar el respaldo del día (si la PC se enciende después de las 8:00 AM, lo ejecuta automáticamente en segundo plano sin bloquear el *event loop*).
+- **Nomenclatura Transparente:** Cada archivo se guarda en formato comprimido `.dump` dentro de la carpeta privada `backend/backups/` con fecha, hora, tipo (`auto` / `manual`) y descripción (ej. `backup_2026-11-29_08-00-05_auto_auto_0800.dump`).
+- **Seguridad y Limpieza:**
+  - Todos los endpoints exigen rol `ADMIN`, validan rutas contra *Path Traversal* y registran cada acción en `audit_logs`.
+  - Soporta descarga segura (`FileResponse`), eliminación por lotes y limpieza rápida manteniendo solo los últimos N respaldos.
+
+---
+
 ## 🌐 Exponer Backend Local con Cloudflare Tunnel (Frontend en la Nube)
 
 Si deseas mantener el **backend y la base de datos corriendo localmente** (on-premise) mientras el **frontend está desplegado en la nube** (por ejemplo, en Vercel), puedes usar **Cloudflare Tunnel (`cloudflared`)** para exponer `http://localhost:8000` mediante HTTPS cifrado sin abrir puertos en tu router:

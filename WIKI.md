@@ -59,6 +59,9 @@ Esto garantiza que el reporte refleje la realidad de los pagos recibidos si hubo
 ### `/reports`
 - `GET /sales/export`: Genera reportes detallados en PDF (ReportLab) o Excel (OpenPyxl) con filtros de fecha. Incluye totales de IVA y Ganancias.
 - `GET /inventory/export`: Genera listado de existencias con valorización de inventario.
+- `GET /financial/income-statement/export`: Estado de Resultados (Ganancias y Pérdidas) en PDF o Excel con montos en USD y Bs.
+- `GET /financial/balance-sheet/export`: Balance General Simplificado (Activos, Pasivos y Patrimonio Neto) en PDF o Excel.
+- `GET /financial/cash-flow/export`: Estado de Flujo de Efectivo (Entradas por método de pago vs Salidas) en PDF o Excel.
 
 ### `/pos` (en `/sales`)
 - `POST /`: Registra una nueva venta, resta stock automáticamente, crea registros de pago y genera el comprobante digital.
@@ -75,6 +78,13 @@ Esto garantiza que el reporte refleje la realidad de los pagos recibidos si hubo
 - `GET /{key}`: Obtiene una configuración específica por clave.
 - `PUT /{key}`: Actualiza o inserta un registro de clave validada en la lista permitida (`ALLOWED_SETTING_KEYS`).
 - `PUT /business-config`: Endpoint integral administrativo (requiere rol `ADMIN`) para actualizar información comercial, pasarelas de pago digitales y costos de despacho. Valida schemas Pydantic y actualiza atómicamente la tabla `settings`.
+
+### `/backups` (Solo Administrador)
+- `GET /`: Lista los archivos `.dump` almacenados en `backend/backups/` con tamaño, fecha, tipo (`auto` | `manual`), descripción y configuración de programación.
+- `POST /create`: Ejecuta `pg_dump -F c -Z 6` de forma asíncrona sin bloquear el *event loop* para crear un respaldo manual con descripción personalizada.
+- `PUT /config`: Configura hora/minuto de ejecución diaria (por defecto `08:00`), activación y retención máxima.
+- `GET /download/{filename}`: Descarga segura validando estrictamente el nombre del archivo contra *Path Traversal*.
+- `POST /bulk-delete` & `POST /cleanup`: Eliminación por lotes o limpieza rápida conservando los últimos N respaldos, auditando toda operación en `audit_logs`.
 
 ---
 

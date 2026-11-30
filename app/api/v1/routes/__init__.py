@@ -22,5 +22,6 @@ from . import (
     returns,
     exchanges,
     emails,
+    backups,
 )
 

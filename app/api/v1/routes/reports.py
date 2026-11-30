@@ -181,6 +181,131 @@ async def export_sales_report(
         return Response(content=f"Error fatal: {str(e)}", status_code=500)
 
 
+
+# ==========================================
+# ESTADOS FINANCIEROS (PDF Y EXCEL)
+# ==========================================
+
+@router.get("/financial/income-statement/export")
+async def export_income_statement(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Resultados (Ganancias y Pérdidas) en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_income_statement_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Estado_Resultados_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_income_statement_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Estado_Resultados_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/balance-sheet/export")
+async def export_balance_sheet(
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Balance General Simplificado en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_balance_sheet_excel(db, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Balance_General_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_balance_sheet_pdf(db, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Balance_General_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/cash-flow/export")
+async def export_cash_flow(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Flujo de Efectivo en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_cash_flow_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Flujo_Efectivo_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_cash_flow_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Flujo_Efectivo_{date.today()}.pdf"},
+    )
+
+
+
+# ==========================================
+# MANUALES EN PDF (INSTALACIÓN Y USUARIO)
+# ==========================================
+
+@router.get("/manuals/installation")
+async def download_installation_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual Técnico de Instalación en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_installation_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Tecnico_Instalacion.pdf"},
+    )
+
+
+@router.get("/manuals/user")
+async def download_user_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual de Usuario Final en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_user_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )
+
+
 @router.get("/returns/export")
 async def export_returns_report(
     start_date: Optional[date] = None,
@@ -283,6 +408,131 @@ async def export_returns_report(
         import traceback
         traceback.print_exc()
         return Response(content=f"Error fatal: {str(e)}", status_code=500)
+
+
+
+# ==========================================
+# ESTADOS FINANCIEROS (PDF Y EXCEL)
+# ==========================================
+
+@router.get("/financial/income-statement/export")
+async def export_income_statement(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Resultados (Ganancias y Pérdidas) en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_income_statement_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Estado_Resultados_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_income_statement_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Estado_Resultados_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/balance-sheet/export")
+async def export_balance_sheet(
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Balance General Simplificado en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_balance_sheet_excel(db, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Balance_General_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_balance_sheet_pdf(db, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Balance_General_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/cash-flow/export")
+async def export_cash_flow(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Flujo de Efectivo en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_cash_flow_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Flujo_Efectivo_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_cash_flow_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Flujo_Efectivo_{date.today()}.pdf"},
+    )
+
+
+
+# ==========================================
+# MANUALES EN PDF (INSTALACIÓN Y USUARIO)
+# ==========================================
+
+@router.get("/manuals/installation")
+async def download_installation_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual Técnico de Instalación en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_installation_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Tecnico_Instalacion.pdf"},
+    )
+
+
+@router.get("/manuals/user")
+async def download_user_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual de Usuario Final en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_user_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )
 
 @router.get("/inventory/export")
 async def export_inventory_report(
@@ -1919,6 +2169,131 @@ async def export_profitability_report(
         traceback.print_exc()
         return Response(content=f"Error fatal: {str(e)}", status_code=500)
 
+
+
+# ==========================================
+# ESTADOS FINANCIEROS (PDF Y EXCEL)
+# ==========================================
+
+@router.get("/financial/income-statement/export")
+async def export_income_statement(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Resultados (Ganancias y Pérdidas) en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_income_statement_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Estado_Resultados_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_income_statement_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Estado_Resultados_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/balance-sheet/export")
+async def export_balance_sheet(
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Balance General Simplificado en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_balance_sheet_excel(db, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Balance_General_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_balance_sheet_pdf(db, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Balance_General_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/cash-flow/export")
+async def export_cash_flow(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Flujo de Efectivo en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_cash_flow_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Flujo_Efectivo_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_cash_flow_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Flujo_Efectivo_{date.today()}.pdf"},
+    )
+
+
+
+# ==========================================
+# MANUALES EN PDF (INSTALACIÓN Y USUARIO)
+# ==========================================
+
+@router.get("/manuals/installation")
+async def download_installation_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual Técnico de Instalación en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_installation_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Tecnico_Instalacion.pdf"},
+    )
+
+
+@router.get("/manuals/user")
+async def download_user_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual de Usuario Final en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_user_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )
+
 @router.get("/returns/export")
 async def export_returns_report(
     start_date: Optional[date] = None,
@@ -2007,6 +2382,131 @@ async def export_returns_report(
         traceback.print_exc()
         return Response(content=f"Error fatal: {str(e)}", status_code=500)
 
+
+
+# ==========================================
+# ESTADOS FINANCIEROS (PDF Y EXCEL)
+# ==========================================
+
+@router.get("/financial/income-statement/export")
+async def export_income_statement(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Resultados (Ganancias y Pérdidas) en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_income_statement_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Estado_Resultados_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_income_statement_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Estado_Resultados_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/balance-sheet/export")
+async def export_balance_sheet(
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Balance General Simplificado en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_balance_sheet_excel(db, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Balance_General_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_balance_sheet_pdf(db, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Balance_General_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/cash-flow/export")
+async def export_cash_flow(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Flujo de Efectivo en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_cash_flow_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Flujo_Efectivo_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_cash_flow_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Flujo_Efectivo_{date.today()}.pdf"},
+    )
+
+
+
+# ==========================================
+# MANUALES EN PDF (INSTALACIÓN Y USUARIO)
+# ==========================================
+
+@router.get("/manuals/installation")
+async def download_installation_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual Técnico de Instalación en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_installation_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Tecnico_Instalacion.pdf"},
+    )
+
+
+@router.get("/manuals/user")
+async def download_user_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual de Usuario Final en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_user_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )
+
 @router.get("/web-orders/export")
 async def export_web_orders_report(
     start_date: Optional[date] = None,
@@ -2064,3 +2564,126 @@ async def export_web_orders_report(
         import traceback
         traceback.print_exc()
         return Response(content=f"Error fatal: {str(e)}", status_code=500)
+
+
+# ==========================================
+# ESTADOS FINANCIEROS (PDF Y EXCEL)
+# ==========================================
+
+@router.get("/financial/income-statement/export")
+async def export_income_statement(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Resultados (Ganancias y Pérdidas) en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_income_statement_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Estado_Resultados_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_income_statement_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Estado_Resultados_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/balance-sheet/export")
+async def export_balance_sheet(
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Balance General Simplificado en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_balance_sheet_excel(db, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Balance_General_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_balance_sheet_pdf(db, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Balance_General_{date.today()}.pdf"},
+    )
+
+
+@router.get("/financial/cash-flow/export")
+async def export_cash_flow(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    format: str = Query("pdf", enum=["pdf", "excel"]),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el Estado de Flujo de Efectivo en PDF o Excel."""
+    from app.services.financial_report_service import FinancialReportService
+
+    if format == "excel":
+        content = await FinancialReportService.generate_cash_flow_excel(db, start_date, end_date)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=Flujo_Efectivo_{date.today()}.xlsx"},
+        )
+    content = await FinancialReportService.generate_cash_flow_pdf(db, start_date, end_date)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=Flujo_Efectivo_{date.today()}.pdf"},
+    )
+
+
+# ==========================================
+# MANUALES EN PDF (INSTALACIÓN Y USUARIO)
+# ==========================================
+
+@router.get("/manuals/installation")
+async def download_installation_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual Técnico de Instalación en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_installation_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Tecnico_Instalacion.pdf"},
+    )
+
+
+@router.get("/manuals/user")
+async def download_user_manual(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    """Genera y descarga el Manual de Usuario Final en PDF."""
+    from app.services.manual_pdf_service import ManualPdfService
+
+    cfg = await SettingController.get_resolved_config(db)
+    content = ManualPdfService.generate_user_manual_pdf(
+        cfg.business_info.name, cfg.business_info.rif
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )

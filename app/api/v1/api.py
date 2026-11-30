@@ -26,6 +26,7 @@ api_router.include_router(routes.returns.router, prefix="/returns", tags=["retur
 api_router.include_router(routes.exchanges.router, prefix="/exchanges", tags=["exchanges"])
 api_router.include_router(routes.emails.router, prefix="/emails", tags=["emails"])
 api_router.include_router(routes.settings.router, prefix="/settings", tags=["settings"])
+api_router.include_router(routes.backups.router, prefix="/backups", tags=["backups"])
 api_router.include_router(inventory_router, prefix="/inventory", tags=["inventory"])
 
 
