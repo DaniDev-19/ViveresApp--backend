@@ -20,6 +20,8 @@ class ProductController:
         in_stock_only: bool = False,
         stock_eq: Optional[int] = None,
         stock_lt: Optional[int] = None,
+        min_price: Optional[float] = None,
+        max_price: Optional[float] = None,
     ):
         query = select(Product).options(selectinload(Product.category))
         
@@ -63,6 +65,10 @@ class ProductController:
             query = query.where(Product.stock_quantity == stock_eq)
         if stock_lt is not None:
             query = query.where(Product.stock_quantity < stock_lt)
+        if min_price is not None:
+            query = query.where(Product.price_usd >= min_price)
+        if max_price is not None:
+            query = query.where(Product.price_usd <= max_price)
 
         query = query.order_by(Product.name.asc())
         result = await db.execute(query.offset(skip).limit(limit))
@@ -184,6 +190,13 @@ class ProductController:
         query = select(Product)
         if bulk_in.scope == "category" and bulk_in.category_id is not None:
             query = query.where(Product.category_id == bulk_in.category_id)
+        elif bulk_in.scope == "price_range":
+            if bulk_in.min_price is None and bulk_in.max_price is None:
+                return {"updated_count": 0, "message": "Indica al menos un precio mínimo o máximo"}
+            if bulk_in.min_price is not None:
+                query = query.where(Product.price_usd >= bulk_in.min_price)
+            if bulk_in.max_price is not None:
+                query = query.where(Product.price_usd <= bulk_in.max_price)
         elif bulk_in.scope == "selective" and bulk_in.product_ids:
             query = query.where(Product.id.in_(bulk_in.product_ids))
         elif bulk_in.scope != "all":
@@ -195,28 +208,52 @@ class ProductController:
         if not products:
             return {"updated_count": 0, "message": "No se encontraron productos para actualizar"}
 
+        mode = getattr(bulk_in, "mode", "cost_percentage") or "cost_percentage"
         factor = 1.0 + (bulk_in.percentage / 100.0)
         updated_count = 0
 
         for product in products:
-            new_cost = round(max(0.0, product.cost_price * factor), 4)
-            product.cost_price = new_cost
-            
-            margin = product.profit_margin if product.profit_margin is not None else 0.30
-            product.price_usd = round(ProductController._calc_price_usd(new_cost, margin), 4)
-            
-            if bulk_in.update_offers and product.offer_price_usd is not None and product.offer_price_usd > 0:
-                product.offer_price_usd = round(max(0.0, product.offer_price_usd * factor), 4)
+            if mode == "margin_set":
+                if bulk_in.new_margin is None:
+                    return {"updated_count": 0, "message": "Debes indicar el nuevo margen"}
+                margin_val = round(max(0.0, float(bulk_in.new_margin)), 4)
+                product.profit_margin = margin_val
+                product.price_usd = round(ProductController._calc_price_usd(product.cost_price, margin_val), 4)
+            elif mode == "price_percentage":
+                new_price = round(max(0.0, float(product.price_usd or 0.0) * factor), 4)
+                product.price_usd = new_price
+                if product.cost_price and product.cost_price > 0:
+                    product.profit_margin = round(max(0.0, (new_price / product.cost_price) - 1.0), 4)
+                if bulk_in.update_offers and product.offer_price_usd is not None and product.offer_price_usd > 0:
+                    product.offer_price_usd = round(max(0.0, product.offer_price_usd * factor), 4)
+            else:
+                new_cost = round(max(0.0, product.cost_price * factor), 4)
+                product.cost_price = new_cost
+                margin = product.profit_margin if product.profit_margin is not None else 0.30
+                product.price_usd = round(ProductController._calc_price_usd(new_cost, margin), 4)
+                if bulk_in.update_offers and product.offer_price_usd is not None and product.offer_price_usd > 0:
+                    product.offer_price_usd = round(max(0.0, product.offer_price_usd * factor), 4)
 
             db.add(product)
             updated_count += 1
 
         await db.commit()
 
-        details = (
-            f"Ajuste masivo de precios del {bulk_in.percentage:+}% en ámbito '{bulk_in.scope}'. "
-            f"Productos afectados: {updated_count}."
-        )
+        if mode == "margin_set":
+            details = (
+                f"Ajuste masivo de margen a {round((bulk_in.new_margin or 0) * 100, 2)}% en ámbito '{bulk_in.scope}'. "
+                f"Productos afectados: {updated_count}."
+            )
+        elif mode == "price_percentage":
+            details = (
+                f"Ajuste masivo directo de precio del {bulk_in.percentage:+}% en ámbito '{bulk_in.scope}'. "
+                f"Productos afectados: {updated_count}."
+            )
+        else:
+            details = (
+                f"Ajuste masivo de precios del {bulk_in.percentage:+}% en ámbito '{bulk_in.scope}'. "
+                f"Productos afectados: {updated_count}."
+            )
         await AuditService.log_action(db, user_id, "BULK_UPDATE", "products", details)
 
         return {
@@ -270,4 +307,4 @@ class ProductController:
             "updated_count": updated_count,
             "scope": bulk_in.scope,
             "message": f"Se actualizó la configuración web de {updated_count} productos exitosamente."
-        }
+        }

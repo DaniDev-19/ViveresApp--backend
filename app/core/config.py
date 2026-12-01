@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     # Security
     SECRET_KEY: str = "your-super-secret-key-here"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 11520
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 horas
 
     # CORS
     BACKEND_CORS_ORIGINS: list[str] = [

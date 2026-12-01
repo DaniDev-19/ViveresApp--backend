@@ -3,12 +3,19 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps
 from app.controllers.web_order_controller import WebOrderController
+from app.core.rate_limit import RateLimiter
 from app.schemas.web_order import WebOrderCreate, WebOrderResponse, WebOrderPagination
 from app.models.user import User, UserRole
 
 router = APIRouter()
+web_order_rate_limiter = RateLimiter(max_requests=10, window_seconds=300, scope="web_order")
 
-@router.post("/", response_model=WebOrderResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/",
+    response_model=WebOrderResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(web_order_rate_limiter)],
+)
 async def create_web_order(
     *,
     db: AsyncSession = Depends(deps.get_db),

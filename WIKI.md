@@ -86,6 +86,18 @@ Esto garantiza que el reporte refleje la realidad de los pagos recibidos si hubo
 - `GET /download/{filename}`: Descarga segura validando estrictamente el nombre del archivo contra *Path Traversal*.
 - `POST /bulk-delete` & `POST /cleanup`: Eliminación por lotes o limpieza rápida conservando los últimos N respaldos, auditando toda operación en `audit_logs`.
 
+### `/cash-sessions` (Cajeros y Administrador)
+- `GET /active`, `POST /open`, `POST /{id}/movements`, `POST /{id}/close`, `GET /history` (Admin): Control de turnos de caja con cálculo en vivo de ventas en efectivo (`Efectivo_USD`, `Efectivo_BS`), movimientos manuales y arqueo con diferencia USD/Bs.
+
+### `/expenses` (Solo Administrador)
+- `GET /`, `POST /`, `DELETE /{id}`: Registro de gastos operativos por categoría y moneda, descontados automáticamente en `FinancialReportService` (`compute_income_statement`, `compute_balance_sheet`, `compute_cash_flow`).
+
+### `/credits` (Cajeros y Administrador)
+- `GET /`, `POST /{id}/payments`: Gestión de cuentas por cobrar ("fiado") generadas desde `/sales/` cuando `is_credit=true`, permitiendo abonos parciales en USD o VES y actualización de estado (`pending`, `partial`, `paid`).
+
+### `/purchases/auto-restock` (Admin / Inventario)
+- `POST /auto-restock`: Escanea productos con `stock_quantity <= min_stock_level` y crea órdenes de compra `DRAFT` agrupadas por proveedor.
+
 ---
 
 ## 🛠️ Automatizaciones (Triggers)

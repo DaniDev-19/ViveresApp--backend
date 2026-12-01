@@ -306,6 +306,88 @@ async def download_user_manual(
     )
 
 
+
+@router.get("/credits/export")
+async def export_credits_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    status_filter: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Cuentas por Cobrar (Fiados) en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_credits_report(
+        db, fmt=format, status_filter=status_filter
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Fiados.{ext}"},
+    )
+
+
+@router.get("/expenses/export")
+async def export_expenses_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    category: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Gastos Operativos en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_expenses_report(
+        db, fmt=format, start_date=start_date, end_date=end_date, category=category
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Gastos.{ext}"},
+    )
+
+
+@router.get("/cash-sessions/export")
+async def export_cash_sessions_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Arqueos de Caja por Turno en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_cash_sessions_report(
+        db, fmt=format, start_date=start_date, end_date=end_date
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Arqueos_Caja.{ext}"},
+    )
+
+
 @router.get("/returns/export")
 async def export_returns_report(
     start_date: Optional[date] = None,
@@ -532,6 +614,88 @@ async def download_user_manual(
         content=content,
         media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )
+
+
+
+@router.get("/credits/export")
+async def export_credits_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    status_filter: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Cuentas por Cobrar (Fiados) en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_credits_report(
+        db, fmt=format, status_filter=status_filter
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Fiados.{ext}"},
+    )
+
+
+@router.get("/expenses/export")
+async def export_expenses_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    category: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Gastos Operativos en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_expenses_report(
+        db, fmt=format, start_date=start_date, end_date=end_date, category=category
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Gastos.{ext}"},
+    )
+
+
+@router.get("/cash-sessions/export")
+async def export_cash_sessions_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Arqueos de Caja por Turno en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_cash_sessions_report(
+        db, fmt=format, start_date=start_date, end_date=end_date
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Arqueos_Caja.{ext}"},
     )
 
 @router.get("/inventory/export")
@@ -2294,6 +2458,88 @@ async def download_user_manual(
         headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
     )
 
+
+
+@router.get("/credits/export")
+async def export_credits_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    status_filter: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Cuentas por Cobrar (Fiados) en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_credits_report(
+        db, fmt=format, status_filter=status_filter
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Fiados.{ext}"},
+    )
+
+
+@router.get("/expenses/export")
+async def export_expenses_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    category: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Gastos Operativos en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_expenses_report(
+        db, fmt=format, start_date=start_date, end_date=end_date, category=category
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Gastos.{ext}"},
+    )
+
+
+@router.get("/cash-sessions/export")
+async def export_cash_sessions_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Arqueos de Caja por Turno en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_cash_sessions_report(
+        db, fmt=format, start_date=start_date, end_date=end_date
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Arqueos_Caja.{ext}"},
+    )
+
 @router.get("/returns/export")
 async def export_returns_report(
     start_date: Optional[date] = None,
@@ -2507,6 +2753,88 @@ async def download_user_manual(
         headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
     )
 
+
+
+@router.get("/credits/export")
+async def export_credits_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    status_filter: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Cuentas por Cobrar (Fiados) en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_credits_report(
+        db, fmt=format, status_filter=status_filter
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Fiados.{ext}"},
+    )
+
+
+@router.get("/expenses/export")
+async def export_expenses_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    category: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Gastos Operativos en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_expenses_report(
+        db, fmt=format, start_date=start_date, end_date=end_date, category=category
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Gastos.{ext}"},
+    )
+
+
+@router.get("/cash-sessions/export")
+async def export_cash_sessions_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Arqueos de Caja por Turno en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_cash_sessions_report(
+        db, fmt=format, start_date=start_date, end_date=end_date
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Arqueos_Caja.{ext}"},
+    )
+
 @router.get("/web-orders/export")
 async def export_web_orders_report(
     start_date: Optional[date] = None,
@@ -2686,4 +3014,85 @@ async def download_user_manual(
         content=content,
         media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=Manual_Usuario_Final.pdf"},
+    )
+
+
+@router.get("/credits/export")
+async def export_credits_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    status_filter: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Cuentas por Cobrar (Fiados) en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_credits_report(
+        db, fmt=format, status_filter=status_filter
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Fiados.{ext}"},
+    )
+
+
+@router.get("/expenses/export")
+async def export_expenses_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    category: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Gastos Operativos en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_expenses_report(
+        db, fmt=format, start_date=start_date, end_date=end_date, category=category
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Gastos.{ext}"},
+    )
+
+
+@router.get("/cash-sessions/export")
+async def export_cash_sessions_report(
+    format: str = Query("pdf", pattern="^(pdf|excel)$"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
+):
+    """Exporta el reporte de Arqueos de Caja por Turno en PDF o Excel."""
+    from app.services.operational_report_service import OperationalReportService
+
+    content = await OperationalReportService.generate_cash_sessions_report(
+        db, fmt=format, start_date=start_date, end_date=end_date
+    )
+    ext = "pdf" if format == "pdf" else "xlsx"
+    media = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f"attachment; filename=Reporte_Arqueos_Caja.{ext}"},
     )

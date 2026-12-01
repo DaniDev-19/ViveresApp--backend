@@ -19,4 +19,7 @@ from app.models.delivery import Delivery  # noqa
 from app.models.sale_return import SaleReturn, SaleReturnItem  # noqa
 from app.models.sale_exchange import SaleExchange, SaleExchangeItemOut, SaleExchangeItemIn  # noqa
 from app.models.inventory_movement import InventoryMovement  # noqa
+from app.models.cash_session import CashSession, CashMovement  # noqa
+from app.models.expense import Expense  # noqa
+from app.models.credit import CreditAccount, CreditPayment  # noqa
 

@@ -23,5 +23,9 @@ from . import (
     exchanges,
     emails,
     backups,
+    health,
+    cash_sessions,
+    expenses,
+    credits,
 )
 

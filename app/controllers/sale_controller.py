@@ -132,7 +132,20 @@ class SaleController:
                 raise ValueError(f"Stock insuficiente o producto {item.product_id} no encontrado")
 
             product.stock_quantity -= item.quantity
-            price = item.matched_price if item.matched_price else product.price_usd
+
+            # Validar precio en servidor contra precio de catálogo o precio oferta oficial
+            base_price = float(product.price_usd or 0.0)
+            offer_price = float(product.offer_price_usd) if product.offer_price_usd and product.offer_price_usd > 0 else None
+            if item.matched_price is not None:
+                req_price = float(item.matched_price)
+                is_valid_base = abs(req_price - base_price) <= 0.01
+                is_valid_offer = offer_price is not None and abs(req_price - offer_price) <= 0.01
+                if not (is_valid_base or is_valid_offer):
+                    raise ValueError(f"Precio inválido para el producto '{product.name}'")
+                price = req_price
+            else:
+                price = base_price
+
             item_subtotal = price * item.quantity
             
             # CONDICIONAL DEL IVA: Si paga en efectivo USD, el impuesto se anula (0.0)
@@ -173,13 +186,33 @@ class SaleController:
                 commit=False
             )
 
+        total_paid_usd = 0.0
         for p_in in sale_in.payments:
+            eq_usd = p_in.amount / p_in.exchange_rate if p_in.currency == "VES" else p_in.amount
+            total_paid_usd += eq_usd
             payment = Payment(
                 sale_id=db_sale.id, method=p_in.method, amount=p_in.amount,
                 currency=p_in.currency, exchange_rate=p_in.exchange_rate,
-                amount_usd_equivalent=p_in.amount / p_in.exchange_rate if p_in.currency == "VES" else p_in.amount
+                amount_usd_equivalent=eq_usd
             )
             db.add(payment)
+
+        if sale_in.is_credit:
+            from app.models.credit import CreditAccount
+            remaining_usd = max(0.0, round(total_usd - total_paid_usd, 2))
+            if remaining_usd > 0.01:
+                credit_status = "partial" if total_paid_usd > 0 else "pending"
+                credit_acc = CreditAccount(
+                    sale_id=db_sale.id,
+                    customer_id=sale_in.customer_id,
+                    total_amount_usd=round(total_usd, 2),
+                    paid_amount_usd=round(total_paid_usd, 2),
+                    balance_usd=remaining_usd,
+                    status=credit_status,
+                    due_date=sale_in.credit_due_date,
+                    notes=sale_in.credit_notes,
+                )
+                db.add(credit_acc)
 
         await db.commit()
         await db.refresh(db_sale, ["items", "payments", "customer"])

@@ -53,6 +53,19 @@ La seguridad es el pilar de **Viveres App**. Hemos implementado estándares de n
 3. **CORS (Cross-Origin Resource Sharing):** Configurado estrictamente para permitir solo el dominio autorizado del frontend.
 4. **Validación de Tipos (Sanitización):** Gracias a Pydantic, todos los inputs son validados y sanitizados antes de llegar a la lógica de negocio, previniendo inyecciones y datos malformados.
 5. **SQL Injection Prevention:** SQLAlchemy utiliza consultas parametrizadas por defecto, eliminando el riesgo de inyecciones SQL.
+6. **Rate Limiting y Protección de Subidas:** Limitación por ventana deslizante (`app/core/rate_limit.py`, compatible con `CF-Connecting-IP` de Cloudflare) en `/auth/login/access-token`, `/web-orders/` y `/uploads/payment-proof`. Las imágenes se validan por tamaño máximo (5 MB) y firma binaria real con Pillow.
+7. **Integridad Transaccional y Precios:** `SaleController` bloquea filas con `.with_for_update()` y valida los precios enviados contra el catálogo oficial en servidor.
+8. **Observabilidad y Salud (`/api/v1/health`):** Logging rotativo en `backend/logs/app.log` (`RotatingFileHandler`, 5 MB × 5) y endpoint `/api/v1/health` para verificar PostgreSQL, `pg_dump` y espacio en disco.
+
+---
+
+## 🧪 Pruebas Automatizadas
+
+Ejecutar la suite de pruebas de robustez y seguridad:
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
 ---
 
@@ -153,6 +166,12 @@ Si deseas mantener el **backend y la base de datos corriendo localmente** (on-pr
 
 Una vez ejecutado, puedes acceder a la interfaz interactiva (Swagger UI) en:
 `http://localhost:8000/docs`
+
+### Nuevos Módulos Operativos y Financieros
+- **Control de Caja (`/api/v1/cash-sessions`)**: Apertura/cierre de turnos por usuario, movimientos manuales de gaveta (`in`/`out` en USD/VES), cálculo automático de efectivo esperado y arqueo con historial administrativo.
+- **Gastos Operativos (`/api/v1/expenses`)**: CRUD de egresos por categoría (Alquiler, Servicios, Nómina, Fletes, etc.) integrados directamente en `FinancialReportService` (Estado de Resultados, Balance General y Flujo de Efectivo).
+- **Cuentas por Cobrar (`/api/v1/credits`)**: Soporte de ventas a crédito (`is_credit: true`) en `/sales/`, seguimiento de saldos pendientes, registro de abonos parciales en USD o Bolívares.
+- **Reabastecimiento Automático (`/api/v1/purchases/auto-restock`)**: Detección de productos con `stock_quantity <= min_stock_level` y generación automática de órdenes de compra en borrador (`DRAFT`) agrupadas por proveedor.
 
 ---
 

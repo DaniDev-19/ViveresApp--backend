@@ -344,6 +344,8 @@ async def get_products(
     in_stock_only: bool = False,
     stock_eq: int | None = None,
     stock_lt: int | None = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
 ):
     return await ProductController.get_multi(
         db,
@@ -355,6 +357,8 @@ async def get_products(
         in_stock_only=in_stock_only,
         stock_eq=stock_eq,
         stock_lt=stock_lt,
+        min_price=min_price,
+        max_price=max_price,
     )
 
 @router.get("/public", response_model=List[ProductResponse])

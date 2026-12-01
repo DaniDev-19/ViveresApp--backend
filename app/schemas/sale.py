@@ -1,6 +1,6 @@
 from pydantic import BaseModel, field_validator
 from typing import List, Optional
-from datetime import datetime
+from datetime import date, datetime
 from .sale_item import SaleItemCreate, SaleItemResponse
 from .payment import PaymentCreate, PaymentResponse
 
@@ -22,6 +22,9 @@ class SaleBase(BaseModel):
 class SaleCreate(SaleBase):
     items: List[SaleItemCreate]
     payments: List[PaymentCreate]
+    is_credit: bool = False
+    credit_due_date: Optional[date] = None
+    credit_notes: Optional[str] = None
 
 class SaleResponse(BaseModel):
     id: int

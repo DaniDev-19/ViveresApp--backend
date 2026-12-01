@@ -5,6 +5,8 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import (
+    HRFlowable,
+    KeepTogether,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
@@ -119,16 +121,34 @@ def _add_page_footer(canvas, doc, doc_label: str):
 
 
 def _styled_table(rows, col_widths):
-    t = Table(rows, colWidths=col_widths)
+    base = getSampleStyleSheet()
+    hdr_style = ParagraphStyle(
+        "TblHdr",
+        parent=base["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=9,
+        leading=11.5,
+        textColor=colors.white,
+    )
+    cell_style = ParagraphStyle(
+        "TblCell",
+        parent=base["Normal"],
+        fontName="Helvetica",
+        fontSize=8.5,
+        leading=12,
+        textColor=colors.HexColor("#1E293B"),
+    )
+    formatted_rows = []
+    for r_idx, row in enumerate(rows):
+        st = hdr_style if r_idx == 0 else cell_style
+        formatted_rows.append([Paragraph(str(cell), st) if not isinstance(cell, Paragraph) else cell for cell in row])
+
+    t = Table(formatted_rows, colWidths=col_widths, repeatRows=1)
     t.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E1B4B")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, 0), 9),
-                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-                ("FONTSIZE", (0, 1), (-1, -1), 8.5),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
@@ -364,72 +384,131 @@ class ManualPdfService:
         el.append(Paragraph("MANUAL DE USUARIO FINAL", s["title"]))
         el.append(
             Paragraph(
-                "Guia operativa completa para administradores, cajeros, encargados de inventario y repartidores. "
-                "Describe el uso diario de cada modulo desde computadora o telefono movil.",
+                "Guía operativa completa para administradores, cajeros, encargados de inventario y repartidores. "
+                "Describe el uso diario de cada módulo desde computadora o teléfono móvil.",
                 s["subtitle"],
             )
         )
+        el.append(HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#4F46E5"), spaceAfter=10))
 
-        # 1. Acceso y PWA
-        el.append(Paragraph("1. Acceso al Sistema y Aplicacion Movil (PWA)", s["h1"]))
-        el.append(Paragraph("- Ingrese con su nombre de usuario y contrasena asignados por el Administrador.", s["bullet"]))
-        el.append(Paragraph("- En telefono o tablet puede instalar el sistema como App desde el banner inferior o menu del navegador ('Agregar a pantalla de inicio'). Al abrirla como App iniciara directamente en la pantalla de Login.", s["bullet"]))
-        el.append(Paragraph("- En telefonos dispondra de una barra inferior fija con los accesos principales de su rol y un boton 'Mas' para ver el menu completo.", s["bullet"]))
+        def add_section(title: str, items: list[str], intro: str | None = None):
+            block = [Paragraph(title, s["h1"])]
+            if intro:
+                block.append(Paragraph(intro, s["body"]))
+            for item in items:
+                block.append(Paragraph(item, s["bullet"]))
+            block.append(Spacer(1, 4))
+            el.append(KeepTogether(block))
 
-        # 2. Punto de Venta (POS)
-        el.append(Paragraph("2. Punto de Venta (POS) y Escaneo por Camara", s["h1"]))
-        el.append(Paragraph("1. <b>Buscar o Escanear:</b> Use lector de codigo de barras USB, escriba el nombre/codigo o pulse el icono de <b>Camara</b> para escanear directamente con la camara del telefono.", s["bullet"]))
-        el.append(Paragraph("2. <b>Control de Carrito:</b> Agregue productos con clic o boton (+), reste/elimine unidades con (-) y alterne entre precio normal u oferta (etiqueta naranja).", s["bullet"]))
-        el.append(Paragraph("3. <b>Moneda de Referencia:</b> Cambie la vista entre USD, BCV o Paralelo (USDT). El sistema soporta pagos combinados (Efectivo Bs/USD, Pago Movil, Punto, Zelle, Binance, etc.).", s["bullet"]))
-        el.append(Paragraph("4. <b>Comprobantes en Bolivares:</b> Al finalizar se genera el ticket en Bolivares (Bs.) listo para impresora termica 58mm/80mm, envio por WhatsApp, correo electronico o descarga en PDF.", s["bullet"]))
+        add_section(
+            "1. Acceso al Sistema y Aplicación Móvil (PWA)",
+            [
+                "- Ingrese con su nombre de usuario y contraseña asignados por el Administrador.",
+                "- En teléfono o tablet puede instalar el sistema como App desde el banner inferior o menú del navegador ('Agregar a pantalla de inicio'). Al abrirla como App iniciará directamente en el Login.",
+                "- En teléfonos dispondrá de una barra inferior fija con los accesos principales de su rol y un botón 'Más' para ver el menú completo.",
+            ],
+        )
 
-        # 3. Ventas, Devoluciones, Cambios y Facturero
-        el.append(Paragraph("3. Historial de Ventas, Devoluciones, Cambios y Facturero", s["h1"]))
-        el.append(Paragraph("- <b>Devoluciones:</b> Desde el historial de ventas seleccione la venta y pulse Devolucion para reingresar mercancia al stock y emitir nota de credito en Bolivares.", s["bullet"]))
-        el.append(Paragraph("- <b>Cambios:</b> Permita intercambiar productos devueltos por nuevos articulos calculando automaticamente la diferencia.", s["bullet"]))
-        el.append(Paragraph("- <b>Facturero Personalizado:</b> Disene facturas formales con marca de agua, importe ventas previas con 1 clic y descargue el documento en Bolivares (Bs.).", s["bullet"]))
+        add_section(
+            "2. Punto de Venta (POS), Caja y Ventas a Crédito",
+            [
+                "1. <b>Buscar o Escanear:</b> Use lector de código de barras USB, escriba el nombre/código o pulse el ícono de <b>Cámara</b> para escanear directamente con la cámara del teléfono.",
+                "2. <b>Control de Carrito:</b> Agregue productos con clic o botón (+), reste/elimine unidades con (-) y alterne entre precio normal u oferta (etiqueta naranja).",
+                "3. <b>Métodos de Pago y Fiado:</b> Soporta Efectivo USD/BS, Pago Móvil, Punto de Venta, Binance, Cashea, Zinli, Zelle y PayPal. Puede marcar <b>Venta a Crédito (Fiado)</b> (requiere cliente) con abono inicial opcional o $0.00.",
+                "4. <b>Comprobantes en Bolívares:</b> Al finalizar se genera el ticket en Bolívares (Bs.) listo para impresora térmica 58mm/80mm, envío por WhatsApp, correo electrónico o descarga en PDF.",
+            ],
+        )
 
-        # 4. Inventario y Compras
+        add_section(
+            "3. Control de Caja por Turno (Arqueo)",
+            [
+                "- <b>Apertura de Turno:</b> Antes de iniciar ventas en efectivo, abra su turno en <b>Caja (Turnos)</b> (o desde el acceso rápido 'Caja' en el POS) indicando el fondo inicial en USD y Bolívares.",
+                "- <b>Movimientos Manuales:</b> Registre entradas o salidas de efectivo de la gaveta (ej. cambio, compras menores) indicando moneda, monto y motivo.",
+                "- <b>Arqueo de Cierre:</b> Al cerrar el turno, ingrese el efectivo físico contado; el sistema compara contra lo esperado y calcula automáticamente cualquier sobrante o faltante.",
+            ],
+        )
+
+        add_section(
+            "4. Cuentas por Cobrar (Fiado / Crédito)",
+            [
+                "- Desde <b>Cuentas por Cobrar</b> consulte el total pendiente por cobrar y filtre por estado (Pendientes, Parciales o Pagados) o nombre del cliente.",
+                "- Pulse <b>Abonar</b> para registrar pagos parciales o totales en USD o Bolívares (calculados a tasa BCV) con cualquier método de pago.",
+                "- Use el botón <b>WhatsApp</b> para enviar un recordatorio amable del saldo pendiente directamente al cliente.",
+            ],
+        )
+
+        add_section(
+            "5. Historial de Ventas, Devoluciones, Cambios y Facturero",
+            [
+                "- <b>Devoluciones:</b> Desde el historial de ventas seleccione la venta y pulse Devolución para reingresar mercancía al stock y emitir nota de crédito en Bolívares.",
+                "- <b>Cambios:</b> Permita intercambiar productos devueltos por nuevos artículos calculando automáticamente la diferencia.",
+                "- <b>Facturero Personalizado:</b> Diseñe facturas formales con marca de agua, importe ventas previas con 1 clic y descargue el documento en Bolívares (Bs.).",
+            ],
+        )
+
         el.append(PageBreak())
-        el.append(Paragraph("4. Inventario, Kardex y Compras a Proveedores", s["h1"]))
-        el.append(Paragraph("- <b>Productos:</b> Cree o edite articulos definiendo costo, margen de ganancia, IVA, stock minimo y codigo de barras (con soporte de escaneo por camara movil).", s["bullet"]))
-        el.append(Paragraph("- <b>Kardex de Movimientos:</b> Audite cada entrada, salida, ajuste manual, venta, devolucion o cambio registrado en el inventario.", s["bullet"]))
-        el.append(Paragraph("- <b>Compras:</b> Genere ordenes de compra a sus proveedores y confirme la recepcion de mercancia para incrementar el stock automaticamente.", s["bullet"]))
 
-        # 5. Clientes, Campanas, Tienda Web y Delivery
-        el.append(Paragraph("5. Clientes, Campanas, Tienda Web y Delivery", s["h1"]))
-        el.append(Paragraph("- <b>Clientes y Campanas:</b> Administre su cartera de clientes y envie mensajes promocionales por WhatsApp o correo electronico.", s["bullet"]))
-        el.append(Paragraph("- <b>Tienda Web Publica:</b> Sus clientes pueden consultar el catalogo en linea, seleccionar retiro en tienda o delivery, ver sus cuentas bancarias con boton de copiado rapido y ubicar su local en Google Maps.", s["bullet"]))
-        el.append(Paragraph("- <b>Pedidos Web y Delivery:</b> Verifique comprobantes de pago subidos por el cliente, apruebe pedidos y asigne entregas a sus repartidores.", s["bullet"]))
+        add_section(
+            "6. Inventario, Kardex, Compras y Reabastecimiento",
+            [
+                "- <b>Productos y Filtros:</b> Cree o edite artículos definiendo costo, margen, IVA, stock mínimo y código de barras. Filtre por texto, proveedor, categoría o rango de precios (Mín/Máx USD).",
+                "- <b>Ajuste Masivo (Precios y Margen):</b> Modifique globalmente, por categoría, por rango de precios o por selección (checkboxes) los costos, el margen de ganancia o el precio final.",
+                "- <b>Kardex de Movimientos:</b> Audite cada entrada, salida, ajuste manual, venta, devolución o cambio registrado en el inventario.",
+                "- <b>Compras y Reabastecimiento Automático:</b> Use el botón <b>Reabastecer Stock Bajo</b> para generar borradores de órdenes de compra agrupados por proveedor.",
+            ],
+        )
 
-        # 6. Reportes y Estados Financieros
-        el.append(Paragraph("6. Reportes Administrativos y Estados Financieros", s["h1"]))
-        el.append(Paragraph("Desde el modulo <b>Reportes</b> (solo Administrador) podra descargar en PDF y Excel:", s["body"]))
-        el.append(Paragraph("- <b>Reportes Operativos:</b> Ventas detalladas, Cierre de Caja Diario, Inventario valorizado, Rankings de productos, Devoluciones y Pedidos Web.", s["bullet"]))
-        el.append(Paragraph("- <b>Estado de Resultados (Ganancias y Perdidas):</b> Muestra ventas netas, costo de la mercancia vendida y ganancia operativa real.", s["bullet"]))
-        el.append(Paragraph("- <b>Balance General Simplificado:</b> Resume activos (caja + inventario al costo), pasivos (cuentas por pagar + IVA) y patrimonio neto.", s["bullet"]))
-        el.append(Paragraph("- <b>Flujo de Efectivo:</b> Detalla entradas por cada metodo de pago frente a salidas por compras y reembolsos.", s["bullet"]))
+        add_section(
+            "7. Gastos Operativos (Solo Administrador)",
+            [
+                "- Registre egresos por categoría (Alquiler, Servicios, Nómina, Transporte/Fletes, Mantenimiento, Impuestos, Papelería, Otros) en USD o Bolívares.",
+                "- Cada gasto registrado se descuenta automáticamente en los reportes financieros para calcular la ganancia neta real.",
+            ],
+        )
 
-        # 7. Configuracion y Respaldos
-        el.append(Paragraph("7. Configuracion del Negocio y Respaldos Automaticos", s["h1"]))
-        el.append(Paragraph("- <b>Datos del Negocio y Pagos:</b> Actualice nombre, RIF, telefono, direccion, mapa de Google Maps, Pago Movil, Zelle, Binance, Zinli, PayPal, AirTM y tarifas de delivery desde <b>Configuracion</b>.", s["bullet"]))
-        el.append(Paragraph("- <b>Fichas QR Imprimibles:</b> Descargue afiches en PDF con codigos QR para colocar en caja (Pago Movil y Billeteras Digitales).", s["bullet"]))
-        el.append(Paragraph("- <b>Respaldos Automaticos:</b> El sistema respalda la base de datos diariamente a las 8:00 AM. En Configuracion puede crear copias manuales con descripcion, descargarlas o limpiar respaldos antiguos.", s["bullet"]))
+        add_section(
+            "8. Clientes, Campañas, Tienda Web y Delivery",
+            [
+                "- <b>Clientes y Campañas:</b> Administre su cartera de clientes y envíe mensajes promocionales por WhatsApp o correo electrónico.",
+                "- <b>Tienda Web Pública:</b> Sus clientes pueden consultar el catálogo en línea, seleccionar retiro en tienda o delivery, ver sus cuentas bancarias con botón de copiado rápido y ubicar su local en Google Maps.",
+                "- <b>Pedidos Web y Delivery:</b> Verifique comprobantes de pago subidos por el cliente, apruebe pedidos y asigne entregas a sus repartidores.",
+            ],
+        )
 
-        # 8. Roles
-        el.append(Paragraph("8. Roles de Usuario y Permisos", s["h1"]))
-        el.append(
+        add_section(
+            "9. Reportes Administrativos y Estados Financieros",
+            [
+                "- <b>Reportes Operativos:</b> Ventas detalladas, Cierre de Caja Diario, Inventario valorizado, Rankings de productos, Devoluciones y Pedidos Web.",
+                "- <b>Estado de Resultados (Ganancias y Pérdidas):</b> Muestra ventas netas, costo de la mercancía vendida, gastos operativos y ganancia operativa real.",
+                "- <b>Balance General Simplificado:</b> Resume activos (caja y bancos + inventario al costo + cuentas por cobrar por fiado), pasivos (cuentas por pagar + IVA) y patrimonio neto.",
+                "- <b>Flujo de Efectivo:</b> Detalla entradas por método de pago (incluyendo abonos a créditos) frente a salidas por compras, reembolsos y gastos operativos.",
+            ],
+            intro="Desde el módulo <b>Reportes</b> (solo Administrador) podrá descargar en PDF y Excel:",
+        )
+
+        add_section(
+            "10. Configuración del Negocio y Respaldos Automáticos",
+            [
+                "- <b>Datos del Negocio y Pagos:</b> Actualice nombre, RIF, teléfono, dirección, mapa de Google Maps, Pago Móvil, Zelle, Binance, Zinli, PayPal, AirTM y tarifas de delivery desde <b>Configuración</b>.",
+                "- <b>Fichas QR Imprimibles:</b> Descargue afiches en PDF con códigos QR para colocar en caja (Pago Móvil y Billeteras Digitales).",
+                "- <b>Respaldos Automáticos:</b> El sistema respalda la base de datos diariamente a las 8:00 AM. En Configuración puede crear copias manuales con descripción, descargarlas o limpiar respaldos antiguos.",
+            ],
+        )
+
+        roles_block = [
+            Paragraph("11. Roles de Usuario y Permisos", s["h1"]),
             _styled_table(
                 [
-                    ["Rol", "Modulos Habilitados"],
-                    ["Administrador", "Acceso total: Dashboard, POS, Ventas, Inventario, Compras, Clientes, Reportes, Configuracion y Respaldos."],
-                    ["Cajero (Worker)", "POS, Ventas, Clientes, Campanas, consulta de Inventario, Delivery y Facturero."],
-                    ["Gerente de Inventario", "Inventario, Kardex de movimientos, Compras y Proveedores."],
-                    ["Repartidor (Delivery)", "Pedidos Web y gestion de rutas y entregas en Delivery."],
+                    ["Rol", "Módulos Habilitados"],
+                    ["Administrador", "Acceso total: Dashboard, POS, Caja, Ventas, Cuentas por Cobrar, Inventario, Compras, Gastos, Clientes, Reportes, Configuración y Respaldos."],
+                    ["Cajero (Worker)", "POS, Caja (Turnos), Ventas, Cuentas por Cobrar, Clientes, Campañas, consulta de Inventario, Delivery y Facturero."],
+                    ["Gerente de Inventario", "Inventario, Kardex de movimientos, Compras, Reabastecimiento y Proveedores."],
+                    ["Repartidor (Delivery)", "Pedidos Web y gestión de rutas y entregas en Delivery."],
                 ],
                 [1.8 * inch, 5.4 * inch],
-            )
-        )
+            ),
+        ]
+        el.append(KeepTogether(roles_block))
 
         doc.build(
             el,

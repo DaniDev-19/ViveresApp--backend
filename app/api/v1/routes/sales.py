@@ -10,7 +10,9 @@ from app.schemas.sale_return import ReturnCreate, ReturnResponse
 from app.schemas.sale_exchange import ExchangeCreate, ExchangeResponse
 from app.models.user import User, UserRole
 from app.services.email_service import EmailService
+from app.core.logging_config import get_logger
 
+logger = get_logger("sales")
 router = APIRouter()
 
 @router.get("/stats")
@@ -54,10 +56,10 @@ async def create_sale(
     try:
         return await SaleController.create(db, sale_in=sale_in, user_id=current_user.id)
     except ValueError as e:
-        print(f"DEBUG: ValueError in create_sale: {e}")
+        logger.warning(f"Validación de venta rechazada (user={current_user.id}): {e}")
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        print(f"DEBUG: Exception in create_sale: {e}")
+        logger.exception(f"Error procesando venta (user={current_user.id}): {e}")
         raise HTTPException(status_code=500, detail="Error al procesar la venta")
 
 @router.get("/{sale_id}", response_model=SaleResponse)

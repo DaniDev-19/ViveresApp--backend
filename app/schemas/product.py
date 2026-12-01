@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Optional, List, Literal
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.category import CategoryResponse
 
@@ -70,10 +70,14 @@ class ProductUpdate(BaseModel):
 
 
 class BulkPriceUpdate(BaseModel):
-    percentage: float = Field(..., description="Porcentaje de ajuste. Ej: 10 para +10%, -5 para -5%")
-    scope: str = Field("all", description="'all', 'category', o 'selective'")
+    mode: Literal["cost_percentage", "margin_set", "price_percentage"] = "cost_percentage"
+    percentage: float = Field(0.0, description="Porcentaje de ajuste. Ej: 10 para +10%, -5 para -5%")
+    new_margin: Optional[float] = Field(None, ge=0.0, le=10.0, description="Nuevo margen decimal (ej: 0.30 para 30%)")
+    scope: str = Field("all", description="'all', 'category', 'price_range', o 'selective'")
     category_id: Optional[int] = None
     product_ids: Optional[List[int]] = None
+    min_price: Optional[float] = None
+    max_price: Optional[float] = None
     update_offers: bool = True
 
 

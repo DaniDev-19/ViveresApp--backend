@@ -27,6 +27,10 @@ api_router.include_router(routes.exchanges.router, prefix="/exchanges", tags=["e
 api_router.include_router(routes.emails.router, prefix="/emails", tags=["emails"])
 api_router.include_router(routes.settings.router, prefix="/settings", tags=["settings"])
 api_router.include_router(routes.backups.router, prefix="/backups", tags=["backups"])
+api_router.include_router(routes.health.router, prefix="/health", tags=["health"])
+api_router.include_router(routes.cash_sessions.router, prefix="/cash-sessions", tags=["cash-sessions"])
+api_router.include_router(routes.expenses.router, prefix="/expenses", tags=["expenses"])
+api_router.include_router(routes.credits.router, prefix="/credits", tags=["credits"])
 api_router.include_router(inventory_router, prefix="/inventory", tags=["inventory"])
 
 

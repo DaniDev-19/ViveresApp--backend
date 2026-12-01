@@ -15,7 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.controllers.setting_controller import SettingController
+from app.models.credit import CreditAccount, CreditPayment
 from app.models.exchange_rate import ExchangeRate
+from app.models.expense import Expense
 from app.models.payment import Payment
 from app.models.product import Product
 from app.models.purchase_item import PurchaseItem
@@ -135,7 +137,16 @@ class FinancialReportService:
         net_sales = gross_sales_no_tax - returns_total + exchanges_diff
         gross_profit = net_sales - cost_of_sales
         gross_margin_pct = (gross_profit / net_sales * 100.0) if net_sales > 0 else 0.0
-        operating_result = gross_profit + delivery_income
+
+        # Gastos Operativos del período
+        q_exp = select(Expense)
+        if start_date:
+            q_exp = q_exp.where(Expense.expense_date >= start_date)
+        if end_date:
+            q_exp = q_exp.where(Expense.expense_date <= end_date)
+        operating_expenses = sum(float(e.amount_usd or 0.0) for e in (await db.execute(q_exp)).scalars().all())
+
+        operating_result = gross_profit + delivery_income - operating_expenses
 
         return {
             "period": _period_label(start_date, end_date),
@@ -149,6 +160,7 @@ class FinancialReportService:
             "gross_profit": gross_profit,
             "gross_margin_pct": gross_margin_pct,
             "delivery_income": delivery_income,
+            "operating_expenses": operating_expenses,
             "operating_result": operating_result,
             "total_tax": total_tax,
         }
@@ -177,6 +189,17 @@ class FinancialReportService:
             q_pay = q_pay.where(Sale.created_at <= end_dt)
         payments = (await db.execute(q_pay)).scalars().all()
         total_collected = sum(float(p.amount_usd_equivalent or 0.0) for p in payments)
+
+        q_cp = select(CreditPayment)
+        if end_dt:
+            q_cp = q_cp.where(CreditPayment.created_at <= end_dt)
+        credit_payments = (await db.execute(q_cp)).scalars().all()
+        total_collected += sum(float(cp.amount_usd or 0.0) for cp in credit_payments)
+
+        q_cred = select(CreditAccount).where(CreditAccount.status != "paid")
+        if end_dt:
+            q_cred = q_cred.where(CreditAccount.created_at <= end_dt)
+        accounts_receivable = sum(float(c.balance_usd or 0.0) for c in (await db.execute(q_cred)).scalars().all())
 
         q_ret = select(SaleReturn)
         if end_dt:
@@ -207,7 +230,12 @@ class FinancialReportService:
             elif po.status in (PurchaseStatus.SENT, PurchaseStatus.PARTIALLY_RECEIVED, PurchaseStatus.DRAFT):
                 accounts_payable += po_requested_val
 
-        cash_and_banks = total_collected - completed_purchases_cash - total_refunded
+        q_exp = select(Expense)
+        if end_date:
+            q_exp = q_exp.where(Expense.expense_date <= end_date)
+        total_expenses = sum(float(e.amount_usd or 0.0) for e in (await db.execute(q_exp)).scalars().all())
+
+        cash_and_banks = total_collected - completed_purchases_cash - total_refunded - total_expenses
 
         # 3. IVA recaudado (pasivo fiscal referencial)
         q_sales_tax = select(Sale).where(Sale.status != SaleStatus.CANCELLED)
@@ -215,7 +243,7 @@ class FinancialReportService:
             q_sales_tax = q_sales_tax.where(Sale.created_at <= end_dt)
         tax_liability = sum(float(s.total_tax_usd or 0.0) for s in (await db.execute(q_sales_tax)).scalars().all())
 
-        total_assets = cash_and_banks + inventory_cost_value
+        total_assets = cash_and_banks + inventory_cost_value + accounts_receivable
         total_liabilities = accounts_payable + tax_liability
         net_equity = total_assets - total_liabilities
 
@@ -224,6 +252,7 @@ class FinancialReportService:
             "bcv_rate": bcv_rate,
             "cash_and_banks": cash_and_banks,
             "inventory_cost_value": inventory_cost_value,
+            "accounts_receivable": accounts_receivable,
             "inventory_retail_value": inventory_retail_value,
             "potential_inventory_profit": max(0.0, inventory_retail_value - inventory_cost_value),
             "total_units": total_units,
@@ -259,6 +288,20 @@ class FinancialReportService:
             by_method[m]["count"] += 1
             by_method[m]["usd"] += eq
 
+        q_cp = select(CreditPayment)
+        if start_dt:
+            q_cp = q_cp.where(CreditPayment.created_at >= start_dt)
+        if end_dt:
+            q_cp = q_cp.where(CreditPayment.created_at <= end_dt)
+        for cp in (await db.execute(q_cp)).scalars().all():
+            m = f"{(cp.payment_method or 'Otro').replace('_', ' ').title()} (Abonos Fiado)"
+            eq = float(cp.amount_usd or 0.0)
+            total_inflows += eq
+            if m not in by_method:
+                by_method[m] = {"method": m, "count": 0, "usd": 0.0}
+            by_method[m]["count"] += 1
+            by_method[m]["usd"] += eq
+
         inflow_rows = sorted(by_method.values(), key=lambda x: x["usd"], reverse=True)
 
         # Salidas: Compras completadas + Reembolsos
@@ -284,7 +327,14 @@ class FinancialReportService:
             q_ret = q_ret.where(SaleReturn.created_at <= end_dt)
         refunds_out = sum(float(r.total_refund_usd or 0.0) for r in (await db.execute(q_ret)).scalars().all())
 
-        total_outflows = purchases_out + refunds_out
+        q_exp = select(Expense)
+        if start_date:
+            q_exp = q_exp.where(Expense.expense_date >= start_date)
+        if end_date:
+            q_exp = q_exp.where(Expense.expense_date <= end_date)
+        expenses_out = sum(float(e.amount_usd or 0.0) for e in (await db.execute(q_exp)).scalars().all())
+
+        total_outflows = purchases_out + refunds_out + expenses_out
         net_cash_flow = total_inflows - total_outflows
 
         return {
@@ -294,6 +344,7 @@ class FinancialReportService:
             "total_inflows": total_inflows,
             "purchases_out": purchases_out,
             "refunds_out": refunds_out,
+            "expenses_out": expenses_out,
             "total_outflows": total_outflows,
             "net_cash_flow": net_cash_flow,
         }
@@ -380,11 +431,12 @@ class FinancialReportService:
             ["(-) Costo de la Mercancía Vendida", f"-{_fmt_usd(data['cost_of_sales'])}", f"-{_fmt_bs(data['cost_of_sales'], rate)}"],
             [f"(=) UTILIDAD BRUTA EN VENTAS ({data['gross_margin_pct']:.1f}%)", _fmt_usd(data["gross_profit"]), _fmt_bs(data["gross_profit"], rate)],
             ["(+) Otros Ingresos (Fletes / Delivery)", _fmt_usd(data["delivery_income"]), _fmt_bs(data["delivery_income"], rate)],
-            ["(=) RESULTADO NETO OPERATIVO ESTIMADO", _fmt_usd(data["operating_result"]), _fmt_bs(data["operating_result"], rate)],
+            ["(-) Gastos Operativos (Alquiler, Servicios, Nómina...)", f"-{_fmt_usd(data['operating_expenses'])}", f"-{_fmt_bs(data['operating_expenses'], rate)}"],
+            ["(=) UTILIDAD NETA REAL DEL PERÍODO", _fmt_usd(data["operating_result"]), _fmt_bs(data["operating_result"], rate)],
             ["(Info) IVA Recaudado en el Período (No es ganancia)", _fmt_usd(data["total_tax"]), _fmt_bs(data["total_tax"], rate)],
         ]
 
-        elements.append(FinancialReportService._styled_table(rows, [3.3 * inch, 1.7 * inch, 2.0 * inch], highlight_rows=[4, 6, 8]))
+        elements.append(FinancialReportService._styled_table(rows, [3.3 * inch, 1.7 * inch, 2.0 * inch], highlight_rows=[4, 6, 9]))
         FinancialReportService._note_box(
             elements,
             "<b>¿Cómo leer este reporte?</b><br/>"
@@ -417,6 +469,7 @@ class FinancialReportService:
             ["ACTIVOS (Lo que el negocio posee)", "", ""],
             ["  Caja y Bancos (Liquidez Neta Acumulada)", _fmt_usd(data["cash_and_banks"]), _fmt_bs(data["cash_and_banks"], rate)],
             ["  Inventario de Mercancía (Valorado al Costo)", _fmt_usd(data["inventory_cost_value"]), _fmt_bs(data["inventory_cost_value"], rate)],
+            ["  Cuentas por Cobrar a Clientes (Fiado)", _fmt_usd(data["accounts_receivable"]), _fmt_bs(data["accounts_receivable"], rate)],
             ["TOTAL ACTIVOS", _fmt_usd(data["total_assets"]), _fmt_bs(data["total_assets"], rate)],
             ["PASIVOS (Compromisos y Obligaciones)", "", ""],
             ["  Cuentas por Pagar a Proveedores (Órdenes abiertas)", _fmt_usd(data["accounts_payable"]), _fmt_bs(data["accounts_payable"], rate)],
@@ -426,7 +479,7 @@ class FinancialReportService:
             ["(Ref.) Valor Comercial del Inventario Actual", _fmt_usd(data["inventory_retail_value"]), _fmt_bs(data["inventory_retail_value"], rate)],
         ]
 
-        elements.append(FinancialReportService._styled_table(rows, [3.3 * inch, 1.7 * inch, 2.0 * inch], highlight_rows=[1, 4, 5, 8, 9]))
+        elements.append(FinancialReportService._styled_table(rows, [3.3 * inch, 1.7 * inch, 2.0 * inch], highlight_rows=[1, 5, 6, 9, 10]))
         FinancialReportService._note_box(
             elements,
             "<b>¿Cómo leer tu Balance General?</b><br/>"
@@ -467,6 +520,7 @@ class FinancialReportService:
         rows.append(["SALIDAS DE EFECTIVO (Egresos)", "", "", ""])
         rows.append(["  Compras de Mercancía a Proveedores", "-", f"-{_fmt_usd(data['purchases_out'])}", f"-{_fmt_bs(data['purchases_out'], rate)}"])
         rows.append(["  Devoluciones / Reembolsos a Clientes", "-", f"-{_fmt_usd(data['refunds_out'])}", f"-{_fmt_bs(data['refunds_out'], rate)}"])
+        rows.append(["  Gastos Operativos (Alquiler, Servicios, etc.)", "-", f"-{_fmt_usd(data['expenses_out'])}", f"-{_fmt_bs(data['expenses_out'], rate)}"])
         total_out_idx = len(rows)
         rows.append(["TOTAL SALIDAS DE EFECTIVO", "", f"-{_fmt_usd(data['total_outflows'])}", f"-{_fmt_bs(data['total_outflows'], rate)}"])
 
@@ -557,7 +611,8 @@ class FinancialReportService:
             ["(-) Costo de la Mercancía Vendida", round(-data["cost_of_sales"], 2), round(-data["cost_of_sales"] * rate, 2)],
             [f"(=) UTILIDAD BRUTA EN VENTAS ({data['gross_margin_pct']:.1f}%)", round(data["gross_profit"], 2), round(data["gross_profit"] * rate, 2)],
             ["(+) Otros Ingresos (Fletes / Delivery)", round(data["delivery_income"], 2), round(data["delivery_income"] * rate, 2)],
-            ["(=) RESULTADO NETO OPERATIVO ESTIMADO", round(data["operating_result"], 2), round(data["operating_result"] * rate, 2)],
+            ["(-) Gastos Operativos", round(-data["operating_expenses"], 2), round(-data["operating_expenses"] * rate, 2)],
+            ["(=) UTILIDAD NETA REAL DEL PERÍODO", round(data["operating_result"], 2), round(data["operating_result"] * rate, 2)],
             ["(Info) IVA Recaudado en el Período", round(data["total_tax"], 2), round(data["total_tax"] * rate, 2)],
         ]
         return FinancialReportService._build_excel_workbook(
@@ -566,7 +621,7 @@ class FinancialReportService:
             f"Período: {data['period']} | Tasa BCV: Bs. {rate:,.2f}",
             ["Concepto Financiero", "Monto (USD)", "Equivalente (Bs.)"],
             rows,
-            highlight_rows=[4, 6, 8],
+            highlight_rows=[4, 6, 9],
         )
 
     @staticmethod
@@ -578,6 +633,7 @@ class FinancialReportService:
             ["ACTIVOS", "", ""],
             ["Caja y Bancos (Liquidez Neta)", round(data["cash_and_banks"], 2), round(data["cash_and_banks"] * rate, 2)],
             ["Inventario de Mercancía (al Costo)", round(data["inventory_cost_value"], 2), round(data["inventory_cost_value"] * rate, 2)],
+            ["Cuentas por Cobrar (Fiado)", round(data["accounts_receivable"], 2), round(data["accounts_receivable"] * rate, 2)],
             ["TOTAL ACTIVOS", round(data["total_assets"], 2), round(data["total_assets"] * rate, 2)],
             ["PASIVOS", "", ""],
             ["Cuentas por Pagar a Proveedores", round(data["accounts_payable"], 2), round(data["accounts_payable"] * rate, 2)],
@@ -592,7 +648,7 @@ class FinancialReportService:
             f"Fecha de Corte: {data['cutoff_date']} | Tasa BCV: Bs. {rate:,.2f}",
             ["Cuenta / Rubro", "Monto (USD)", "Equivalente (Bs.)"],
             rows,
-            highlight_rows=[1, 4, 5, 8, 9],
+            highlight_rows=[1, 5, 6, 9, 10],
         )
 
     @staticmethod
@@ -612,6 +668,7 @@ class FinancialReportService:
         rows.append(["SALIDAS DE EFECTIVO", "", "", ""])
         rows.append(["Compras a Proveedores", "-", round(-data["purchases_out"], 2), round(-data["purchases_out"] * rate, 2)])
         rows.append(["Devoluciones / Reembolsos", "-", round(-data["refunds_out"], 2), round(-data["refunds_out"] * rate, 2)])
+        rows.append(["Gastos Operativos", "-", round(-data["expenses_out"], 2), round(-data["expenses_out"] * rate, 2)])
         hl.append(len(rows) + 1)
         rows.append(["TOTAL SALIDAS", "", round(-data["total_outflows"], 2), round(-data["total_outflows"] * rate, 2)])
         hl.append(len(rows) + 1)

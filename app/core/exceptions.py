@@ -2,14 +2,17 @@ from fastapi import Request, status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import SQLAlchemyError
+from app.core.logging_config import get_logger
+
+logger = get_logger("exceptions")
 
 
 async def global_exception_handler(request: Request, exc: Exception):
     """
     Manejador global para excepciones no controladas.
-    Devuelve un error 500 genérico pero loguea el error real.
+    Devuelve un error 500 genérico y registra el error real en el archivo de log.
     """
-    print(f"Error No Controlado: {exc}")  # Idealmente usar logger
+    logger.exception(f"Error no controlado en {request.method} {request.url.path}: {exc}")
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
@@ -22,7 +25,7 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
     """
     Manejador para errores de base de datos.
     """
-    print(f"Error de Base de Datos: {exc}")
+    logger.error(f"Error de Base de Datos en {request.method} {request.url.path}: {exc}")
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Error en la operación de base de datos."},

@@ -9,10 +9,13 @@ from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import settings
 from app.core import exceptions
+from app.core.logging_config import get_logger
 from app.db.session import AsyncSessionLocal
 from app.controllers.backup_controller import BackupController
 
 from app.api.v1.api import api_router
+
+logger = get_logger("main")
 
 # Detectar si estamos en un entorno cloud (Vercel, Render, etc.)
 IS_CLOUD = os.environ.get("VERCEL", False) or os.environ.get("RENDER", False)
@@ -26,7 +29,7 @@ async def _daily_backup_loop():
             async with AsyncSessionLocal() as db:
                 await BackupController.run_scheduled_if_due(db)
         except Exception as exc:
-            print(f"[AutoBackup] Advertencia en ciclo automático: {exc}")
+            logger.warning(f"[AutoBackup] Advertencia en ciclo automático: {exc}")
         await asyncio.sleep(900)  # Revisa cada 15 minutos sin cargar el event loop
 
 

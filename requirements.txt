@@ -1,8 +1,11 @@
-fastapi
-uvicorn[standard]
-sqlalchemy[asyncio]
+# Entorno validado: Python 3.14.0
+# Instalar con: pip install -r requirements.txt
+
+fastapi==0.135.2
+uvicorn[standard]==0.42.0
+sqlalchemy[asyncio]==2.0.48
 asyncpg
-pydantic[email]
+pydantic[email]==2.12.5
 pydantic-settings
 python-jose[cryptography]
 passlib[bcrypt]
@@ -11,13 +14,10 @@ httpx
 alembic
 psycopg2-binary
 python-multipart
-reportlab
+reportlab==4.4.10
 python-barcode
 qrcode[pil]
-openpyxl
-python-jose[cryptography]
-passlib[bcrypt]
-python-multipart
+openpyxl==3.1.5
 boto3
 Pillow
 aiosmtplib

@@ -1,11 +1,16 @@
 import os
 import uuid
 import boto3
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from io import BytesIO
 from abc import ABC, abstractmethod
 from fastapi import UploadFile
 from app.core.config import settings
+from app.core.logging_config import get_logger
+
+logger = get_logger("image_service")
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB máximo por imagen
+ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "BMP"}
 
 UPLOAD_DIR = "static/uploads"
 
@@ -82,11 +87,21 @@ class ImageService:
         else:
             self.strategy = LocalStorageStrategy()
 
-    async def save_image(self, file: UploadFile, width: int = 800) -> str:
-        try:
-            contents = await file.read()
-            image = Image.open(BytesIO(contents))
+    async def save_image(self, file: UploadFile, width: int = 800, prefix: str = "") -> str:
+        contents = await file.read(MAX_IMAGE_BYTES + 1)
+        if len(contents) > MAX_IMAGE_BYTES:
+            raise ValueError("La imagen supera el tamaño máximo permitido de 5 MB.")
+        if not contents:
+            raise ValueError("El archivo de imagen está vacío.")
 
+        try:
+            # Verificar firma y cabecera real de la imagen (evita archivos falsificados)
+            probe = Image.open(BytesIO(contents))
+            probe.verify()
+            if probe.format and probe.format.upper() not in ALLOWED_IMAGE_FORMATS:
+                raise ValueError(f"Formato de imagen no soportado: {probe.format}")
+
+            image = Image.open(BytesIO(contents))
             if image.mode in ("RGBA", "P"):
                 image = image.convert("RGB")
 
@@ -94,12 +109,13 @@ class ImageService:
             new_height = int(width * aspect_ratio)
             image = image.resize((width, new_height), Image.Resampling.LANCZOS)
 
-            filename = f"{uuid.uuid4()}.webp"
+            filename = f"{prefix}{uuid.uuid4()}.webp"
             return await self.strategy.save(image, filename)
-
-        except Exception as e:
-            print(f"ImageService: Error procesando imagen: {e}")
-            return None
+        except ValueError:
+            raise
+        except (UnidentifiedImageError, Exception) as e:
+            logger.error(f"Error procesando imagen subida: {e}")
+            raise ValueError("El archivo no es una imagen válida o está corrupto.")
 
     def delete_image(self, image_url: str):
         try:

@@ -7,13 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.core import security
 from app.core.config import settings
+from app.core.rate_limit import RateLimiter
 from app.models.user import User
 from sqlalchemy import select
 
 router = APIRouter()
+login_rate_limiter = RateLimiter(max_requests=10, window_seconds=60, scope="login")
 
 
-@router.post("/login/access-token")
+@router.post("/login/access-token", dependencies=[Depends(login_rate_limiter)])
 async def login_access_token(
     db: AsyncSession = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()
 ) -> Any:
