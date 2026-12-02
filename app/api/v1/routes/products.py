@@ -1,11 +1,18 @@
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Response, status, UploadFile, File
 import io
 import openpyxl
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps
 from app.controllers.product_controller import ProductController
-from app.schemas.product import ProductResponse, ProductCreate, ProductUpdate, BulkPriceUpdate, BulkWebSettingsUpdate
+from app.schemas.product import (
+    ProductResponse,
+    ProductCreate,
+    ProductUpdate,
+    BulkPriceUpdate,
+    BulkWebSettingsUpdate,
+    BulkDeleteProducts,
+)
 from app.models.user import User, UserRole
 
 router = APIRouter()
@@ -32,6 +39,18 @@ async def bulk_web_settings_update(
     Actualiza masivamente la configuración web (Vista Web e IVA Web) por ámbito.
     """
     return await ProductController.bulk_web_settings_update(db, bulk_in=bulk_in, user_id=current_user.id)
+
+
+@router.post("/bulk-delete")
+async def bulk_delete_products(
+    bulk_in: BulkDeleteProducts,
+    db: AsyncSession = Depends(deps.get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN, UserRole.INVENTORY_MANAGER])),
+):
+    """
+    Elimina masivamente productos seleccionados omitiendo aquellos con ventas, compras o movimientos asociados.
+    """
+    return await ProductController.bulk_delete(db, product_ids=bulk_in.product_ids, user_id=current_user.id)
 
 
 @router.post("/import/parse", dependencies=[Depends(deps.verify_roles([UserRole.ADMIN, UserRole.INVENTORY_MANAGER]))])
@@ -335,6 +354,7 @@ async def bulk_import_products(
 
 @router.get("/", response_model=List[ProductResponse], dependencies=[Depends(deps.verify_roles([UserRole.ADMIN, UserRole.WORKER, UserRole.INVENTORY_MANAGER]))])
 async def get_products(
+    response: Response,
     db: AsyncSession = Depends(deps.get_db),
     skip: int = 0,
     limit: int = 100,
@@ -347,6 +367,18 @@ async def get_products(
     min_price: Optional[float] = None,
     max_price: Optional[float] = None,
 ):
+    total = await ProductController.count_multi(
+        db,
+        search=search,
+        category_id=category_id,
+        provider_id=provider_id,
+        in_stock_only=in_stock_only,
+        stock_eq=stock_eq,
+        stock_lt=stock_lt,
+        min_price=min_price,
+        max_price=max_price,
+    )
+    response.headers["X-Total-Count"] = str(total)
     return await ProductController.get_multi(
         db,
         skip=skip,

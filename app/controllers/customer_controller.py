@@ -1,9 +1,20 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, func, or_
 from app.models.customer import Customer
 from app.schemas.customer import CustomerCreate, CustomerUpdate
 
 class CustomerController:
+    @staticmethod
+    async def count_multi(db: AsyncSession, search: str = None) -> int:
+        stmt = select(func.count(Customer.id))
+        if search:
+            stmt = stmt.where(or_(
+                Customer.name.ilike(f"%{search}%"),
+                Customer.cedula.ilike(f"%{search}%"),
+                Customer.phone.ilike(f"%{search}%")
+            ))
+        return int((await db.execute(stmt)).scalar() or 0)
+
     @staticmethod
     async def get_multi(db: AsyncSession, skip: int = 0, limit: int = 100, search: str = None):
         stmt = select(Customer)

@@ -104,6 +104,12 @@ class CreditController:
         acc.balance_usd = max(0.0, round(float(acc.total_amount_usd) - acc.paid_amount_usd, 2))
         acc.status = "paid" if acc.balance_usd <= 0.01 else "partial"
         if acc.status == "paid":
+            from app.models.sale import Sale, SaleStatus
+            sale_obj = (await db.execute(select(Sale).where(Sale.id == acc.sale_id))).scalars().first()
+            if sale_obj and sale_obj.status == SaleStatus.CREDIT:
+                sale_obj.status = SaleStatus.COMPLETED
+                db.add(sale_obj)
+        if acc.status == "paid":
             acc.balance_usd = 0.0
 
         await db.commit()

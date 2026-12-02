@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, Response, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps
 from app.controllers.sale_controller import SaleController
@@ -24,6 +24,7 @@ async def get_sales_stats(
 
 @router.get("/", response_model=List[SaleResponse])
 async def get_sales(
+    response: Response,
     db: AsyncSession = Depends(deps.get_db),
     skip: int = 0,
     limit: int = 100,
@@ -34,6 +35,15 @@ async def get_sales(
     status: Optional[str] = None,
     current_user: User = Depends(deps.verify_roles([UserRole.ADMIN, UserRole.WORKER, UserRole.INVENTORY_MANAGER])),
 ):
+    total = await SaleController.count_multi(
+        db,
+        search=search,
+        only_today=only_today,
+        date_filter=date_filter,
+        payment_method=payment_method,
+        status=status,
+    )
+    response.headers["X-Total-Count"] = str(total)
     return await SaleController.get_multi(
         db,
         skip=skip,

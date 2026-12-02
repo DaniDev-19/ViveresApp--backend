@@ -7,6 +7,7 @@ from app.db.base_class import Base
 
 class SaleStatus(str, enum.Enum):
     COMPLETED = "completed"
+    CREDIT = "credit"
     PENDING = "pending"
     CANCELLED = "cancelled"
 

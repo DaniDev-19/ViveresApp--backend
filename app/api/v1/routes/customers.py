@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps
 from app.controllers.customer_controller import CustomerController
@@ -29,11 +29,14 @@ async def get_all_customers(
 
 @router.get("/", response_model=List[CustomerResponse], dependencies=[Depends(deps.verify_roles([UserRole.ADMIN, UserRole.WORKER, UserRole.INVENTORY_MANAGER]))])
 async def get_customers(
+    response: Response,
     db: AsyncSession = Depends(deps.get_db),
     skip: int = 0,
     limit: int = 100,
     search: Optional[str] = None,
 ):
+    total = await CustomerController.count_multi(db, search=search)
+    response.headers["X-Total-Count"] = str(total)
     return await CustomerController.get_multi(db, skip=skip, limit=limit, search=search)
 
 @router.post("/", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(deps.verify_roles([UserRole.ADMIN, UserRole.WORKER, UserRole.INVENTORY_MANAGER]))])

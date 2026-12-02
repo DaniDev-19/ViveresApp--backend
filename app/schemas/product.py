@@ -91,6 +91,10 @@ class BulkWebSettingsUpdate(BaseModel):
     apply_iva_web_value: bool = True
 
 
+class BulkDeleteProducts(BaseModel):
+    product_ids: List[int] = Field(..., min_length=1)
+
+
 class ProductResponse(ProductBase):
     id: int
     price_usd: float

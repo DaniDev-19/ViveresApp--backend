@@ -30,6 +30,7 @@ async def export_sales_report(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     payment_method: Optional[str] = Query(None, description="Filtrar por método de pago"),
+    customer_search: Optional[str] = Query(None, description="Filtrar por nombre o cédula del cliente"),
     format: str = Query("pdf", enum=["pdf", "excel"]),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
@@ -37,7 +38,8 @@ async def export_sales_report(
     """
     Export detailed sales report.
     """
-    print(f">>> REQUEST RECEIVED: /sales/export format={format} payment_method={payment_method}")
+    from sqlalchemy import or_
+    print(f">>> REQUEST RECEIVED: /sales/export format={format} payment_method={payment_method} customer={customer_search}")
     try:
         # 1. Build Query
         query = (
@@ -48,7 +50,7 @@ async def export_sales_report(
                 selectinload(Sale.items).selectinload(SaleItem.product),
                 selectinload(Sale.payments)
             )
-            .where(Sale.status.in_(["completed", "partially_returned", "exchanged", "returned"]))
+            .where(Sale.status.in_(["completed", "credit", "partially_returned", "exchanged", "returned"]))
             .order_by(Sale.created_at.desc())
         )
         
@@ -58,6 +60,11 @@ async def export_sales_report(
              query = query.where(func.date(Sale.created_at) <= end_date)
         if payment_method:
              query = query.join(Sale.payments).where(Payment.method == payment_method).distinct()
+        if customer_search and customer_search.strip():
+             term = f"%{customer_search.strip()}%"
+             query = query.join(Sale.customer).where(
+                 or_(Customer.name.ilike(term), Customer.cedula.ilike(term))
+             )
 
         print("DEBUG: Executing database query...")
         result = await db.execute(query)
@@ -148,7 +155,7 @@ async def export_sales_report(
                     "profit": profit_val,
                     "total_bs": total_bs,
                     "total": total_usd,
-                    "status": "Completado" if sale.status == "completed" else "Dev. Parcial" if sale.status == "partially_returned" else "Cambiada" if sale.status == "exchanged" else "Devuelta"
+                    "status": "Completado" if sale.status == "completed" else "A Crédito (Fiado)" if sale.status == "credit" else "Dev. Parcial" if sale.status == "partially_returned" else "Cambiada" if sale.status == "exchanged" else "Devuelta"
                 })
             except Exception as e_inner:
                 print(f"DEBUG: Error processing sale ID {sale.id}: {e_inner}")
@@ -808,50 +815,142 @@ async def generate_labels(
 
 @router.get("/qr-pdf")
 async def generate_store_qr(
-    url: str = "http://localhost:3000/catalog",  
-    name: str = settings.BUSINESS_NAME,
-    phone: str = settings.BUSINESS_PHONE,
+    url: str = "http://localhost:3000/catalog",
+    name: Optional[str] = None,
+    phone: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(deps.verify_roles([UserRole.ADMIN])),
 ):
-    
+    import os
+    from PIL import Image
+
+    cfg = await SettingController.get_resolved_config(db)
+    biz = cfg.business_info
+    biz_name = (name if name and name != settings.BUSINESS_NAME else None) or biz.name or settings.BUSINESS_NAME
+    biz_phone = phone or biz.phone or settings.BUSINESS_PHONE
+    biz_desc = biz.description or "Catálogo digital y pedidos en línea"
+    biz_ig = (biz.instagram or "").strip()
+    biz_addr = (biz.address or "").strip()
+
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=letter)
     width, height = letter
 
-    # 1. Generate QR
+    # Fondo suave
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.rect(0, 0, width, height, fill=True, stroke=False)
+
+    # Cabecera oscura corporativa
+    header_h = 155
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.rect(0, height - header_h, width, header_h, fill=True, stroke=False)
+    c.setFillColor(colors.HexColor("#4F46E5"))
+    c.rect(0, height - header_h - 4, width, 4, fill=True, stroke=False)
+
+    # Logo de la tienda al lado izquierdo del título (si existe en static/uploads/...)
+    title_str = biz_name.upper()[:34]
+    title_font_size = 24
+    title_w = c.stringWidth(title_str, "Helvetica-Bold", title_font_size)
+    box = 54
+    gap = 14
+    logo_drawn = False
+    logo_url = (biz.logo_url or "").strip()
+    if logo_url:
+        local_rel = logo_url.lstrip("/")
+        candidates = [
+            local_rel,
+            os.path.join("app", local_rel),
+            os.path.join(os.getcwd(), local_rel),
+        ]
+        for cand in candidates:
+            if os.path.isfile(cand):
+                try:
+                    pil_img = Image.open(cand).convert("RGBA")
+                    logo_buf = io.BytesIO()
+                    pil_img.save(logo_buf, format="PNG")
+                    logo_buf.seek(0)
+                    total_w = box + gap + title_w
+                    lx = max(36, (width - total_w) / 2)
+                    ly = height - 88
+                    c.setFillColor(colors.white)
+                    c.roundRect(lx - 4, ly - 4, box + 8, box + 8, 12, fill=True, stroke=False)
+                    c.drawImage(ImageReader(logo_buf), lx, ly, width=box, height=box, mask="auto")
+
+                    c.setFillColor(colors.white)
+                    c.setFont("Helvetica-Bold", title_font_size)
+                    c.drawString(lx + box + gap, ly + (box / 2) - 8, title_str)
+                    logo_drawn = True
+                    break
+                except Exception:
+                    pass
+
+    if logo_drawn:
+        c.setFillColor(colors.HexColor("#CBD5E1"))
+        c.setFont("Helvetica", 10.5)
+        c.drawCentredString(width / 2, height - 122, biz_desc[:70])
+    else:
+        c.setFillColor(colors.white)
+        c.setFont("Helvetica-Bold", 26)
+        c.drawCentredString(width / 2, height - 74, title_str)
+        c.setFillColor(colors.HexColor("#CBD5E1"))
+        c.setFont("Helvetica", 11.5)
+        c.drawCentredString(width / 2, height - 104, biz_desc[:70])
+
+    # Tarjeta central blanca para el QR
+    card_w = 410
+    card_h = 445
+    card_x = (width - card_w) / 2
+    card_y = height - header_h - 45 - card_h
+
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.setLineWidth(1.5)
+    c.roundRect(card_x, card_y, card_w, card_h, 20, fill=True, stroke=True)
+
+    c.setFillColor(colors.HexColor("#1E1B4B"))
+    c.setFont("Helvetica-Bold", 22)
+    c.drawCentredString(width / 2, card_y + card_h - 44, "¡ESCANEA PARA COMPRAR!")
+
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.setFont("Helvetica", 11)
+    c.drawCentredString(width / 2, card_y + card_h - 66, "Consulta precios, stock disponible y arma tu pedido en línea")
+
+    # QR con borde suave
     qr = qrcode.QRCode(box_size=10, border=2)
     qr.add_data(url)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-
-    # Convert to bytes for ReportLab
+    img = qr.make_image(fill_color="#0F172A", back_color="white")
     img_buffer = io.BytesIO()
     img.save(img_buffer)
     img_buffer.seek(0)
 
-    # 2. Draw PDF
-    # Center QR
-    qr_size = 300
+    qr_size = 275
     x_qr = (width - qr_size) / 2
-    y_qr = (height - qr_size) / 2 + 50
-
+    y_qr = card_y + 82
+    c.setStrokeColor(colors.HexColor("#C7D2FE"))
+    c.setLineWidth(1.2)
+    c.roundRect(x_qr - 10, y_qr - 10, qr_size + 20, qr_size + 20, 14, fill=False, stroke=True)
     c.drawImage(ImageReader(img_buffer), x_qr, y_qr, width=qr_size, height=qr_size)
 
-    # Text
-    c.setFont("Helvetica-Bold", 30)
-    c.drawCentredString(width / 2, y_qr + qr_size + 40, "¡Escanea para Comprar!")
+    c.setFillColor(colors.HexColor("#4F46E5"))
+    c.setFont("Helvetica-Bold", 12)
+    c.drawCentredString(width / 2, card_y + 34, "Apunta con la cámara de tu teléfono")
 
-    c.setFont("Helvetica", 18)
-    c.drawCentredString(width / 2, y_qr + qr_size + 10, name)
-
-    c.setFont("Helvetica-Oblique", 14)
-    c.drawCentredString(
-        width / 2, y_qr - 30, "Mira nuestro catálogo y pide por WhatsApp"
-    )
-
-    if phone:
-        c.setFont("Helvetica-Bold", 16)
-        c.drawCentredString(width / 2, y_qr - 60, f"WhatsApp: {phone}")
+    # Pie de contacto de la tienda
+    footer_y = card_y - 32
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont("Helvetica-Bold", 12)
+    contact_parts = []
+    if biz_phone:
+        contact_parts.append(f"WhatsApp: {biz_phone}")
+    if biz_ig:
+        contact_parts.append(f"Instagram: {biz_ig}")
+    if contact_parts:
+        c.drawCentredString(width / 2, footer_y, "   |   ".join(contact_parts))
+    if biz_addr:
+        c.setFillColor(colors.HexColor("#475569"))
+        c.setFont("Helvetica", 9.5)
+        c.drawCentredString(width / 2, footer_y - 20, biz_addr[:85])
 
     c.showPage()
     c.save()
@@ -1598,7 +1697,7 @@ async def get_annual_growth(
             func.sum(func.coalesce(profit_subquery.c.sale_profit, 0)).label("total_profit")
         )
         .outerjoin(profit_subquery, profit_subquery.c.sale_id == Sale.id)
-        .where(Sale.status.in_(["completed", "partially_returned", "exchanged", "returned"]))
+        .where(Sale.status.in_(["completed", "credit", "partially_returned", "exchanged", "returned"]))
         .group_by(func.extract('year', Sale.created_at))
         .order_by("year")
     )
@@ -1608,6 +1707,8 @@ async def get_annual_growth(
     
     from app.models.sale_return import SaleReturn
     from app.models.sale_exchange import SaleExchange
+    from app.models.expense import Expense
+    from app.models.delivery import Delivery
     
     returns_query = select(func.extract('year', SaleReturn.created_at).label("year"), func.sum(SaleReturn.total_refund_usd).label("total_refund")).group_by(func.extract('year', SaleReturn.created_at))
     returns_res = await db.execute(returns_query)
@@ -1616,12 +1717,19 @@ async def get_annual_growth(
     exchanges_query = select(func.extract('year', SaleExchange.created_at).label("year"), func.sum(SaleExchange.total_difference_usd).label("total_diff")).group_by(func.extract('year', SaleExchange.created_at))
     exchanges_res = await db.execute(exchanges_query)
     exchanges_by_year = {int(r.year): float(r.total_diff or 0) for r in exchanges_res.all()}
+
+    expenses_query = select(func.extract('year', Expense.expense_date).label("year"), func.sum(Expense.amount_usd).label("total_exp")).group_by(func.extract('year', Expense.expense_date))
+    expenses_by_year = {int(r.year): float(r.total_exp or 0) for r in (await db.execute(expenses_query)).all()}
+
+    del_query = select(func.extract('year', Delivery.created_at).label("year"), func.sum(Delivery.cost_usd).label("total_del")).where(Delivery.status != "cancelled", Delivery.cost_usd > 0).group_by(func.extract('year', Delivery.created_at))
+    del_by_year = {int(r.year): float(r.total_del or 0) for r in (await db.execute(del_query)).all()}
     
     growth_data = []
     for row in sales_by_year:
         year = int(row.year)
         total_usd = float(row.total_usd or 0)
-        total_profit = float(row.total_profit or 0)
+        year_expenses = expenses_by_year.get(year, 0.0) + del_by_year.get(year, 0.0)
+        total_profit = float(row.total_profit or 0) - year_expenses
         
         total_usd = total_usd - returns_by_year.get(year, 0.0) + exchanges_by_year.get(year, 0.0)
         
@@ -1630,6 +1738,7 @@ async def get_annual_growth(
             "total_usd": total_usd,
             "total_bs_bcv": total_usd * bcv_val,
             "total_bs_usdt": total_usd * usdt_val,
+            "expenses_usd": year_expenses,
             "profit_usd": total_profit,
             "profit_bs_bcv": total_profit * bcv_val,
             "profit_bs_usdt": total_profit * usdt_val
@@ -1669,7 +1778,7 @@ async def get_monthly_growth(
         )
         .outerjoin(profit_subquery, profit_subquery.c.sale_id == Sale.id)
         .where(
-            Sale.status.in_(["completed", "partially_returned", "exchanged", "returned"]),
+            Sale.status.in_(["completed", "credit", "partially_returned", "exchanged", "returned"]),
             func.extract('year', Sale.created_at) == year
         )
         .group_by(func.extract('month', Sale.created_at))
@@ -1681,6 +1790,8 @@ async def get_monthly_growth(
     
     from app.models.sale_return import SaleReturn
     from app.models.sale_exchange import SaleExchange
+    from app.models.expense import Expense
+    from app.models.delivery import Delivery
     
     returns_query = select(func.extract('month', SaleReturn.created_at).label("month"), func.sum(SaleReturn.total_refund_usd).label("total_refund")).where(func.extract('year', SaleReturn.created_at) == year).group_by(func.extract('month', SaleReturn.created_at))
     returns_res = await db.execute(returns_query)
@@ -1689,6 +1800,12 @@ async def get_monthly_growth(
     exchanges_query = select(func.extract('month', SaleExchange.created_at).label("month"), func.sum(SaleExchange.total_difference_usd).label("total_diff")).where(func.extract('year', SaleExchange.created_at) == year).group_by(func.extract('month', SaleExchange.created_at))
     exchanges_res = await db.execute(exchanges_query)
     exchanges_by_month = {int(r.month): float(r.total_diff or 0) for r in exchanges_res.all()}
+
+    expenses_query = select(func.extract('month', Expense.expense_date).label("month"), func.sum(Expense.amount_usd).label("total_exp")).where(func.extract('year', Expense.expense_date) == year).group_by(func.extract('month', Expense.expense_date))
+    expenses_by_month = {int(r.month): float(r.total_exp or 0) for r in (await db.execute(expenses_query)).all()}
+
+    del_query = select(func.extract('month', Delivery.created_at).label("month"), func.sum(Delivery.cost_usd).label("total_del")).where(func.extract('year', Delivery.created_at) == year, Delivery.status != "cancelled", Delivery.cost_usd > 0).group_by(func.extract('month', Delivery.created_at))
+    del_by_month = {int(r.month): float(r.total_del or 0) for r in (await db.execute(del_query)).all()}
     
     from app.services.currency import currency_service
     rates = await currency_service.get_latest_rates(db)
@@ -1711,7 +1828,8 @@ async def get_monthly_growth(
     for m in range(1, 13):
         row = sales_map.get(m)
         total_usd = float(row.total_usd or 0) if row else 0.0
-        total_profit = float(row.total_profit or 0) if row else 0.0
+        month_expenses = expenses_by_month.get(m, 0.0) + del_by_month.get(m, 0.0)
+        total_profit = (float(row.total_profit or 0) if row else 0.0) - month_expenses
         
         total_usd = total_usd - returns_by_month.get(m, 0.0) + exchanges_by_month.get(m, 0.0)
         
@@ -1721,6 +1839,7 @@ async def get_monthly_growth(
             "total_usd": total_usd,
             "total_bs_bcv": total_usd * bcv_val,
             "total_bs_usdt": total_usd * usdt_val,
+            "expenses_usd": month_expenses,
             "profit_usd": total_profit,
             "profit_bs_bcv": total_profit * bcv_val,
             "profit_bs_usdt": total_profit * usdt_val
@@ -1979,9 +2098,12 @@ async def export_cash_close_report(
         "efectivo_ves": {"name": "Efectivo (VES)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "VES"},
         "pago_movil": {"name": "Pago Móvil (VES)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "VES"},
         "punto": {"name": "Punto de Venta (VES)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "VES"},
+        "biopago": {"name": "Biopago (VES)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "VES"},
         "paypal": {"name": "PayPal (USD)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "USD"},
         "binance": {"name": "Binance Pay (USD)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "USD"},
         "zinli": {"name": "Zinli (USD)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "USD"},
+        "zelle": {"name": "Zelle (USD)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "USD"},
+        "cashea": {"name": "Cashea (VES)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "VES"},
         "airtm": {"name": "Airtm (USD)", "count": 0, "amount": 0.0, "amount_usd": 0.0, "currency": "USD"},
     }
 
@@ -2003,6 +2125,8 @@ async def export_cash_close_report(
                 key = "pago_movil"
             elif "punto" in method_key or "tarjeta" in method_key or "pos" in method_key:
                 key = "punto"
+            elif "biopago" in method_key:
+                key = "biopago"
             elif "paypal" in method_key:
                 key = "paypal"
             elif "binance" in method_key:
@@ -2011,6 +2135,10 @@ async def export_cash_close_report(
                 key = "zinli"
             elif "airtm" in method_key:
                 key = "airtm"
+            elif "zelle" in method_key:
+                key = "zelle"
+            elif "cashea" in method_key:
+                key = "cashea"
             else:
                 key = None
             
@@ -2040,11 +2168,49 @@ async def export_cash_close_report(
                     payment_methods_info[dyn_key]["amount"] += p.amount
                     payment_methods_info[dyn_key]["amount_usd"] += p.amount_usd_equivalent
 
+    # Integrar Abonos de Fiados (CreditPayment) y Gastos Operativos (Expense) del día
+    from app.models.credit import CreditPayment
+    from app.models.expense import Expense
+
+    cp_stmt = select(CreditPayment).where(
+        CreditPayment.created_at >= start_of_day,
+        CreditPayment.created_at <= end_of_day,
+    )
+    for cp in (await db.execute(cp_stmt)).scalars().all():
+        dyn_key = f"abono_{(cp.payment_method or 'otro').lower().replace(' ', '_')}"
+        if dyn_key not in payment_methods_info:
+            payment_methods_info[dyn_key] = {
+                "name": f"{cp.payment_method} (Abono Fiado)",
+                "count": 0,
+                "amount": 0.0,
+                "amount_usd": 0.0,
+                "currency": (cp.currency or "USD").upper(),
+            }
+        raw_amt = cp.amount_bs if (cp.currency or "USD").upper() == "VES" else cp.amount_usd
+        payment_methods_info[dyn_key]["count"] += 1
+        payment_methods_info[dyn_key]["amount"] += float(raw_amt or 0.0)
+        payment_methods_info[dyn_key]["amount_usd"] += float(cp.amount_usd or 0.0)
+
+    exp_stmt = select(Expense).where(Expense.expense_date == target_date)
+    day_expenses_usd = sum(float(e.amount_usd or 0.0) for e in (await db.execute(exp_stmt)).scalars().all())
+
+    from app.models.delivery import Delivery
+    del_stmt = select(Delivery).where(
+        Delivery.created_at >= start_of_day,
+        Delivery.created_at <= end_of_day,
+        Delivery.status != "cancelled",
+        Delivery.cost_usd > 0,
+    )
+    day_delivery_expenses_usd = sum(float(d.cost_usd or 0.0) for d in (await db.execute(del_stmt)).scalars().all())
+    day_expenses_usd += day_delivery_expenses_usd
+    total_profit_usd -= day_expenses_usd
+
     cash_data = {
         "total_sales_count": total_sales_count,
         "total_revenue_usd": total_revenue_usd,
         "total_tax_usd": total_tax_usd,
         "total_profit_usd": total_profit_usd,
+        "day_expenses_usd": day_expenses_usd,
         "payment_breakdown": [val for val in payment_methods_info.values() if val["count"] > 0 or val["amount"] != 0]
     }
 

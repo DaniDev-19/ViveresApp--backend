@@ -13,5 +13,6 @@ class Payment(Base):
     currency = Column(String, nullable=False)
     exchange_rate = Column(Float, default=1.0)
     amount_usd_equivalent = Column(Float, nullable=False)
+    reference = Column(String, nullable=True)
 
     sale = relationship("Sale", back_populates="payments")

@@ -54,6 +54,7 @@ class SettingController:
                 "address": env_settings.BUSINESS_ADDRESS,
                 "email": env_settings.BUSINESS_EMAIL,
                 "instagram": "",
+                "logo_url": "",
                 "maps_embed_url": "https://www.google.com/maps/embed?pb=!1m13!1m8!1m3!1d3922.0117771239097!2d-71.6229949!3d10.5782509!3m2!1i1024!2i768!4f13.1!3m2!1m1!2zMTDCsDM0JzQxLjciTiA3McKwMzcnMjIuOCJX!5e0!3m2!1ses!2sve!4v1766962895880!5m2!1ses!2sve",
             },
             "payment_methods": {
@@ -134,6 +135,11 @@ class SettingController:
         result = await db.execute(select(Setting).where(Setting.key.in_(CONFIG_KEYS)))
         existing = {row.key: row for row in result.scalars().all()}
 
+        old_logo = ""
+        if "business_info" in existing and isinstance(existing["business_info"].value, dict):
+            old_logo = (existing["business_info"].value.get("logo_url") or "").strip()
+        new_logo = (payload.business_info.logo_url or "").strip()
+
         for key, value in updates.items():
             if key in existing:
                 existing[key].value = value
@@ -141,4 +147,7 @@ class SettingController:
                 db.add(Setting(key=key, value=value))
 
         await db.commit()
+        if old_logo and old_logo != new_logo:
+            from app.services.image_service import image_service
+            image_service.delete_image(old_logo)
         return await SettingController.get_resolved_config(db)

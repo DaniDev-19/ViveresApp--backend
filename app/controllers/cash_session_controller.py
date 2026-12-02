@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.cash_session import CashMovement, CashSession
+from app.models.credit import CreditPayment
 from app.models.payment import Payment
 from app.models.sale import Sale, SaleStatus
 from app.schemas.cash_session import (
@@ -125,6 +126,23 @@ class CashSessionController:
                 else:
                     label = m.replace("_", " ")
                     digital_totals[label] = digital_totals.get(label, 0.0) + float(p.amount_usd_equivalent or 0.0)
+
+        # Incluir abonos de fiado (CreditPayment) cobrados por el cajero durante el turno
+        q_cp = select(CreditPayment).where(
+            CreditPayment.user_id == session.user_id,
+            CreditPayment.created_at >= session.opened_at,
+            CreditPayment.created_at <= end_time,
+        )
+        for cp in (await db.execute(q_cp)).scalars().all():
+            pm = (cp.payment_method or "Otro").strip()
+            pm_low = pm.lower()
+            if "efectivo" in pm_low and (cp.currency or "USD").upper() == "USD":
+                sales_cash_usd += float(cp.amount_usd or 0.0)
+            elif "efectivo" in pm_low and (cp.currency or "USD").upper() == "VES":
+                sales_cash_bs += float(cp.amount_bs or 0.0)
+            else:
+                label = f"{pm} (Abono Fiado)"
+                digital_totals[label] = digital_totals.get(label, 0.0) + float(cp.amount_usd or 0.0)
 
         mov_in_usd = sum(m.amount for m in session.movements if m.movement_type == "in" and m.currency == "USD")
         mov_out_usd = sum(m.amount for m in session.movements if m.movement_type == "out" and m.currency == "USD")

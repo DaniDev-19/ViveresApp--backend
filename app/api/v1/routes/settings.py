@@ -32,7 +32,7 @@ async def get_public_config(
     métodos de pago para autopago y tarifas de delivery.
     Nunca expone credenciales ni secretos del servidor.
     """
-    response.headers["Cache-Control"] = "public, max-age=30"
+    response.headers["Cache-Control"] = "no-store, max-age=0"
     return await SettingController.get_resolved_config(db)
 
 

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, status, Depends
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status, Depends
 from app.services.image_service import image_service
 from app.api import deps
 from app.core.rate_limit import RateLimiter
@@ -30,6 +30,18 @@ async def upload_image(
     return {"url": url}
 
 
+@router.delete("/image")
+async def delete_uploaded_image(
+    url: str = Query(..., min_length=1),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN, UserRole.INVENTORY_MANAGER])),
+):
+    """Elimina una imagen subida previamente en static/uploads/ para evitar archivos huérfanos."""
+    if not url.startswith("/static/uploads/") and not url.startswith("http"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ruta de imagen no válida.")
+    image_service.delete_image(url)
+    return {"deleted": True}
+
+
 @router.post(
     "/payment-proof",
     status_code=status.HTTP_201_CREATED,
@@ -52,4 +64,16 @@ async def upload_payment_proof(file: UploadFile = File(...)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     return {"url": url}
+
+
+@router.delete("/image")
+async def delete_uploaded_image(
+    url: str = Query(..., min_length=1),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN, UserRole.INVENTORY_MANAGER])),
+):
+    """Elimina una imagen subida previamente en static/uploads/ para evitar archivos huérfanos."""
+    if not url.startswith("/static/uploads/") and not url.startswith("http"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ruta de imagen no válida.")
+    image_service.delete_image(url)
+    return {"deleted": True}
 

@@ -1,14 +1,72 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, cast, String, func
+from sqlalchemy import select, desc, cast, String, func, or_
 from datetime import datetime, timedelta
 from typing import Optional
-from app.models.sale import Sale
+from app.models.customer import Customer
+from app.models.sale import Sale, SaleStatus
 from app.models.sale_item import SaleItem
 from app.models.payment import Payment
 from app.models.product import Product
 from app.schemas.sale import SaleCreate
 
 class SaleController:
+    @staticmethod
+    def _apply_filters(
+        stmt,
+        search: str = None,
+        only_today: bool = False,
+        date_filter: Optional[str] = None,
+        payment_method: Optional[str] = None,
+        status: Optional[str] = None,
+    ):
+        if search:
+            term = search.strip()
+            stmt = stmt.outerjoin(Sale.customer).where(
+                or_(
+                    cast(Sale.id, String).like(f"%{term}%"),
+                    Customer.name.ilike(f"%{term}%"),
+                    Customer.cedula.ilike(f"%{term}%"),
+                )
+            )
+        if date_filter:
+            try:
+                start_date = datetime.strptime(date_filter, "%Y-%m-%d").replace(hour=0, minute=0, second=0, microsecond=0)
+                end_date = start_date + timedelta(days=1) - timedelta(microseconds=1)
+                stmt = stmt.where(Sale.created_at.between(start_date, end_date))
+            except ValueError:
+                pass
+        elif only_today:
+            start_day = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            stmt = stmt.where(Sale.created_at >= start_day)
+        if payment_method:
+            stmt = stmt.join(Sale.payments).where(Payment.method == payment_method).distinct()
+        if status:
+            if status == "returned":
+                stmt = stmt.where(Sale.status.in_(["returned", "partially_returned"]))
+            else:
+                stmt = stmt.where(Sale.status == status)
+        return stmt
+
+    @staticmethod
+    async def count_multi(
+        db: AsyncSession,
+        search: str = None,
+        only_today: bool = False,
+        date_filter: Optional[str] = None,
+        payment_method: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> int:
+        stmt = select(func.count(func.distinct(Sale.id)))
+        stmt = SaleController._apply_filters(
+            stmt,
+            search=search,
+            only_today=only_today,
+            date_filter=date_filter,
+            payment_method=payment_method,
+            status=status,
+        )
+        return int((await db.execute(stmt)).scalar() or 0)
+
     @staticmethod
     async def get_multi(
         db: AsyncSession, 
@@ -22,46 +80,20 @@ class SaleController:
     ):
         from sqlalchemy.orm import selectinload
 
-        
         stmt = select(Sale).options(
             selectinload(Sale.items).selectinload(SaleItem.product),
             selectinload(Sale.payments),
             selectinload(Sale.customer)
         ).order_by(desc(Sale.created_at))
 
-        # 1. Filtro por ID de venta o texto (Buscador tradicional)
-        if search:
-            stmt = stmt.where(cast(Sale.id, String).like(f"%{search}%"))
-        
-        # 2. Filtro dinámico por fecha específica (Ej: "2026-06-09")
-        if date_filter:
-            try:
-                # Convertimos el string plano de HTML a un objeto datetime (00:00:00 del día)
-                start_date = datetime.strptime(date_filter, "%Y-%m-%d").replace(hour=0, minute=0, second=0, microsecond=0)
-                # Calculamos el final del día exacto (23:59:59.999999) sumando 24 horas menos 1 microsegundo
-                end_date = start_date + timedelta(days=1) - timedelta(microseconds=1)
-                
-                # Filtramos las ventas que entren limpias en ese rango diario
-                stmt = stmt.where(Sale.created_at.between(start_date, end_date))
-            except ValueError:
-                # Si por algún motivo el formato del string falla, lo ignoramos para no tumbar la app
-                pass
-        
-        # 3. Filtro para "Hoy" (Solo se aplica si no se especificó una fecha manual)
-        elif only_today:
-            start_day = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-            stmt = stmt.where(Sale.created_at >= start_day)
-        
-        # 4. Filtro por método de pago
-        if payment_method:
-            stmt = stmt.join(Sale.payments).where(Payment.method == payment_method).distinct()
-        
-        # 5. Filtro por estado de la venta
-        if status:
-            if status == "returned":
-                stmt = stmt.where(Sale.status.in_(["returned", "partially_returned"]))
-            else:
-                stmt = stmt.where(Sale.status == status)
+        stmt = SaleController._apply_filters(
+            stmt,
+            search=search,
+            only_today=only_today,
+            date_filter=date_filter,
+            payment_method=payment_method,
+            status=status,
+        )
         
         result = await db.execute(stmt.offset(skip).limit(limit))
 
@@ -193,7 +225,8 @@ class SaleController:
             payment = Payment(
                 sale_id=db_sale.id, method=p_in.method, amount=p_in.amount,
                 currency=p_in.currency, exchange_rate=p_in.exchange_rate,
-                amount_usd_equivalent=eq_usd
+                amount_usd_equivalent=eq_usd,
+                reference=(p_in.reference.strip() if p_in.reference else None)
             )
             db.add(payment)
 
@@ -201,6 +234,8 @@ class SaleController:
             from app.models.credit import CreditAccount
             remaining_usd = max(0.0, round(total_usd - total_paid_usd, 2))
             if remaining_usd > 0.01:
+                db_sale.status = SaleStatus.CREDIT
+                db.add(db_sale)
                 credit_status = "partial" if total_paid_usd > 0 else "pending"
                 credit_acc = CreditAccount(
                     sale_id=db_sale.id,

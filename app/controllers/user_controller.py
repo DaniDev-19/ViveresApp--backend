@@ -1,10 +1,17 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, func, or_
 from app.models.user import User
 from app.schemas.user import UserCreate, UserUpdate
 from app.core import security
 
 class UserController:
+    @staticmethod
+    async def count_multi(db: AsyncSession, search: str = None) -> int:
+        query = select(func.count(User.id))
+        if search:
+            query = query.where(or_(User.username.ilike(f"%{search}%"), User.email.ilike(f"%{search}%")))
+        return int((await db.execute(query)).scalar() or 0)
+
     @staticmethod
     async def get_multi(db: AsyncSession, skip: int = 0, limit: int = 100, search: str = None):
         query = select(User)

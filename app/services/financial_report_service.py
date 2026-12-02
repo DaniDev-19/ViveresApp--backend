@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from app.controllers.setting_controller import SettingController
 from app.models.credit import CreditAccount, CreditPayment
+from app.models.delivery import Delivery
 from app.models.exchange_rate import ExchangeRate
 from app.models.expense import Expense
 from app.models.payment import Payment
@@ -146,6 +147,15 @@ class FinancialReportService:
             q_exp = q_exp.where(Expense.expense_date <= end_date)
         operating_expenses = sum(float(e.amount_usd or 0.0) for e in (await db.execute(q_exp)).scalars().all())
 
+        # Comisiones / Gastos de Envíos (Delivery) manuales y de ventas
+        q_del = select(Delivery).where(Delivery.status != "cancelled", Delivery.cost_usd > 0)
+        if start_dt:
+            q_del = q_del.where(Delivery.created_at >= start_dt)
+        if end_dt:
+            q_del = q_del.where(Delivery.created_at <= end_dt)
+        delivery_expenses = sum(float(d.cost_usd or 0.0) for d in (await db.execute(q_del)).scalars().all())
+        operating_expenses += delivery_expenses
+
         operating_result = gross_profit + delivery_income - operating_expenses
 
         return {
@@ -235,7 +245,12 @@ class FinancialReportService:
             q_exp = q_exp.where(Expense.expense_date <= end_date)
         total_expenses = sum(float(e.amount_usd or 0.0) for e in (await db.execute(q_exp)).scalars().all())
 
-        cash_and_banks = total_collected - completed_purchases_cash - total_refunded - total_expenses
+        q_del = select(Delivery).where(Delivery.status != "cancelled", Delivery.cost_usd > 0)
+        if end_dt:
+            q_del = q_del.where(Delivery.created_at <= end_dt)
+        total_delivery_expenses = sum(float(d.cost_usd or 0.0) for d in (await db.execute(q_del)).scalars().all())
+
+        cash_and_banks = total_collected - completed_purchases_cash - total_refunded - total_expenses - total_delivery_expenses
 
         # 3. IVA recaudado (pasivo fiscal referencial)
         q_sales_tax = select(Sale).where(Sale.status != SaleStatus.CANCELLED)
@@ -334,7 +349,14 @@ class FinancialReportService:
             q_exp = q_exp.where(Expense.expense_date <= end_date)
         expenses_out = sum(float(e.amount_usd or 0.0) for e in (await db.execute(q_exp)).scalars().all())
 
-        total_outflows = purchases_out + refunds_out + expenses_out
+        q_del = select(Delivery).where(Delivery.status != "cancelled", Delivery.cost_usd > 0)
+        if start_dt:
+            q_del = q_del.where(Delivery.created_at >= start_dt)
+        if end_dt:
+            q_del = q_del.where(Delivery.created_at <= end_dt)
+        deliveries_out = sum(float(d.cost_usd or 0.0) for d in (await db.execute(q_del)).scalars().all())
+
+        total_outflows = purchases_out + refunds_out + expenses_out + deliveries_out
         net_cash_flow = total_inflows - total_outflows
 
         return {
@@ -345,6 +367,7 @@ class FinancialReportService:
             "purchases_out": purchases_out,
             "refunds_out": refunds_out,
             "expenses_out": expenses_out,
+            "deliveries_out": deliveries_out,
             "total_outflows": total_outflows,
             "net_cash_flow": net_cash_flow,
         }
@@ -521,6 +544,7 @@ class FinancialReportService:
         rows.append(["  Compras de Mercancía a Proveedores", "-", f"-{_fmt_usd(data['purchases_out'])}", f"-{_fmt_bs(data['purchases_out'], rate)}"])
         rows.append(["  Devoluciones / Reembolsos a Clientes", "-", f"-{_fmt_usd(data['refunds_out'])}", f"-{_fmt_bs(data['refunds_out'], rate)}"])
         rows.append(["  Gastos Operativos (Alquiler, Servicios, etc.)", "-", f"-{_fmt_usd(data['expenses_out'])}", f"-{_fmt_bs(data['expenses_out'], rate)}"])
+        rows.append(["  Comisiones / Envíos (Delivery)", "-", f"-{_fmt_usd(data['deliveries_out'])}", f"-{_fmt_bs(data['deliveries_out'], rate)}"])
         total_out_idx = len(rows)
         rows.append(["TOTAL SALIDAS DE EFECTIVO", "", f"-{_fmt_usd(data['total_outflows'])}", f"-{_fmt_bs(data['total_outflows'], rate)}"])
 
@@ -669,6 +693,7 @@ class FinancialReportService:
         rows.append(["Compras a Proveedores", "-", round(-data["purchases_out"], 2), round(-data["purchases_out"] * rate, 2)])
         rows.append(["Devoluciones / Reembolsos", "-", round(-data["refunds_out"], 2), round(-data["refunds_out"] * rate, 2)])
         rows.append(["Gastos Operativos", "-", round(-data["expenses_out"], 2), round(-data["expenses_out"] * rate, 2)])
+        rows.append(["Comisiones / Envíos (Delivery)", "-", round(-data["deliveries_out"], 2), round(-data["deliveries_out"] * rate, 2)])
         hl.append(len(rows) + 1)
         rows.append(["TOTAL SALIDAS", "", round(-data["total_outflows"], 2), round(-data["total_outflows"] * rate, 2)])
         hl.append(len(rows) + 1)

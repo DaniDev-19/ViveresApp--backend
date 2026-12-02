@@ -27,5 +27,6 @@ from . import (
     cash_sessions,
     expenses,
     credits,
+    printing,
 )
 

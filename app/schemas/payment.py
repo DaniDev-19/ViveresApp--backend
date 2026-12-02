@@ -1,4 +1,5 @@
-from pydantic import BaseModel
+from typing import Optional
+from pydantic import BaseModel, Field
 from enum import Enum
 
 class PaymentMethod(str, Enum):
@@ -6,7 +7,9 @@ class PaymentMethod(str, Enum):
     CASH_USD = "Efectivo_USD"
     PAGO_MOVIL = "Pago_Movil"
     PAGO_MOVIL_ALT = "Pago Móvil"
-    PAGO_MOVIL_LEGACY = "pago_movil"  
+    PAGO_MOVIL_LEGACY = "pago_movil"
+    PUNTO_DE_VENTA = "Punto_de_Venta"
+    BIOPAGO = "Biopago"
     ZELLE = "Zelle"
     BINANCE = "Binance"
     CASHEA = "Cashea"
@@ -33,6 +36,7 @@ class PaymentBase(BaseModel):
     amount: float
     currency: str
     exchange_rate: float
+    reference: Optional[str] = Field(default=None, max_length=80)
 
 class PaymentCreate(PaymentBase):
     pass
@@ -44,6 +48,7 @@ class PaymentResponse(BaseModel):
     currency: str
     exchange_rate: float
     amount_usd_equivalent: float | None = None
+    reference: Optional[str] = None
 
     class Config:
         from_attributes = True

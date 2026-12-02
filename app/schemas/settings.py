@@ -23,6 +23,7 @@ class BusinessInfoConfig(BaseModel):
     address: str = Field(default="Venezuela", max_length=300)
     email: str = Field(default="", max_length=120)
     instagram: str = Field(default="", max_length=80)
+    logo_url: str = Field(default="", max_length=500)
     maps_embed_url: str = Field(
         default="https://www.google.com/maps/embed?pb=!1m13!1m8!1m3!1d3922.0117771239097!2d-71.6229949!3d10.5782509!3m2!1i1024!2i768!4f13.1!3m2!1m1!2zMTDCsDM0JzQxLjciTiA3McKwMzcnMjIuOCJX!5e0!3m2!1ses!2sve!4v1766962895880!5m2!1ses!2sve",
         max_length=1000,

@@ -1,11 +1,15 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.models.purchase_order import PurchaseOrder
 from app.models.purchase_item import PurchaseItem
 from app.schemas.purchase_order import PurchaseOrderCreate, PurchaseOrderReceipt
 
 class PurchaseController:
+    @staticmethod
+    async def count_multi(db: AsyncSession) -> int:
+        return int((await db.execute(select(func.count(PurchaseOrder.id)))).scalar() or 0)
+
     @staticmethod
     async def get_multi(db: AsyncSession, skip: int = 0, limit: int = 100):
         query = select(PurchaseOrder).options(selectinload(PurchaseOrder.items), selectinload(PurchaseOrder.provider)).offset(skip).limit(limit).order_by(PurchaseOrder.created_at.desc())

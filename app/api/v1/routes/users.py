@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps
 from app.controllers.user_controller import UserController
@@ -10,12 +10,15 @@ router = APIRouter()
 
 @router.get("/", response_model=List[UserResponse])
 async def get_users(
+    response: Response,
     db: AsyncSession = Depends(deps.get_db),
     skip: int = 0,
     limit: int = 100,
     search: Optional[str] = None,
     current_user: UserResponse = Depends(deps.verify_roles([UserRole.ADMIN])),
 ):
+    total = await UserController.count_multi(db, search=search)
+    response.headers["X-Total-Count"] = str(total)
     return await UserController.get_multi(db, skip=skip, limit=limit, search=search)
 
 @router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
