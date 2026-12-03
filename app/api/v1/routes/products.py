@@ -12,6 +12,7 @@ from app.schemas.product import (
     BulkPriceUpdate,
     BulkWebSettingsUpdate,
     BulkDeleteProducts,
+    BulkCategoryProviderUpdate,
 )
 from app.models.user import User, UserRole
 
@@ -53,15 +54,31 @@ async def bulk_delete_products(
     return await ProductController.bulk_delete(db, product_ids=bulk_in.product_ids, user_id=current_user.id)
 
 
+@router.post("/bulk-category-provider")
+async def bulk_category_provider_update(
+    bulk_in: BulkCategoryProviderUpdate,
+    db: AsyncSession = Depends(deps.get_db),
+    current_user: User = Depends(deps.verify_roles([UserRole.ADMIN, UserRole.INVENTORY_MANAGER])),
+):
+    """
+    Asigna o cambia categoría y/o proveedor masivamente por ámbito o selección.
+    """
+    return await ProductController.bulk_category_provider_update(db, bulk_in=bulk_in, user_id=current_user.id)
+
+
 @router.post("/import/parse", dependencies=[Depends(deps.verify_roles([UserRole.ADMIN, UserRole.INVENTORY_MANAGER]))])
 async def parse_excel_for_import(
     file: UploadFile = File(...),
+    db: AsyncSession = Depends(deps.get_db),
 ):
     """
     Lee un archivo Excel y devuelve un borrador de productos intentando mapear las columnas.
     Soporta archivos exportados del propio sistema y archivos externos con miles de columnas/filas.
     """
     import unicodedata
+    from sqlalchemy import select
+    from app.models.category import Category
+    from app.models.provider import Provider
 
     if not file.filename.endswith(('.xlsx', '.xls')):
         raise HTTPException(status_code=400, detail="El archivo debe ser un Excel (.xlsx, .xls)")
@@ -147,14 +164,48 @@ async def parse_excel_for_import(
 
     idx_cost = find_col(["costo", "compra", "cost", "prec", "precio"])
     idx_margin = find_col(["margen", "ganancia", "margin"])
-    idx_tax = find_col(["iva", "impuesto", "tax"])
-    idx_offer = find_col(["precio_oferta", "oferta", "offer", "p_oferta", "precio_oferta_usd"])
+    idx_tax = find_col(["iva (%)", "iva%", "tasa iva", "impuesto", "tax"])
+    if idx_tax == -1:
+        for i, h in enumerate(headers):
+            if "iva" in h and "web" not in h:
+                idx_tax = i
+                break
+    idx_offer = find_col(["precio_oferta", "precio oferta", "oferta", "offer", "p_oferta", "precio_oferta_usd"])
     idx_stock = find_col(["stock", "cant", "cantidad", "existencia"])
     idx_min_stock = find_col(["min", "alerta", "stock_minimo"])
     idx_category = find_col(["categoria", "cat"])
     idx_provider = find_col(["proveedor", "prov"])
     idx_public = find_col(["visible", "publico"])
-    idx_iva_web = find_col(["iva_web", "aplica_iva_web"])
+    idx_iva_web = find_col(["iva web", "iva_web", "aplica_iva_web", "aplica iva web"])
+
+    cat_res = await db.execute(select(Category))
+    categories = cat_res.scalars().all()
+    category_name_map = {normalize_text(c.name): c.id for c in categories if c.name}
+    category_ids = {c.id for c in categories}
+
+    prov_res = await db.execute(select(Provider))
+    providers = prov_res.scalars().all()
+    provider_name_map = {normalize_text(p.name): p.id for p in providers if p.name}
+    provider_ids = {p.id for p in providers}
+
+    def resolve_ref(col_idx: int, name_map: Dict[str, int], valid_ids: set, row_data: tuple) -> Optional[int]:
+        if col_idx == -1 or col_idx >= len(row_data):
+            return None
+        val = row_data[col_idx]
+        if val in (None, "", "None"):
+            return None
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            int_val = int(val)
+            return int_val if int_val in valid_ids else None
+        s_val = str(val).strip()
+        if s_val.isdigit():
+            int_val = int(s_val)
+            if int_val in valid_ids:
+                return int_val
+        norm = normalize_text(s_val)
+        if norm in ("", "sin categoria", "sin proveedor", "n/a", "none", "-"):
+            return None
+        return name_map.get(norm)
 
     data_rows = rows[header_row_idx + 1:]
     drafts = []
@@ -214,9 +265,10 @@ async def parse_excel_for_import(
             continue
 
         cost = clean_float(idx_cost, 0.0)
+        raw_margin_str = clean_val(idx_margin, "")
         margin = clean_float(idx_margin, 0.30)
-        if margin > 1.0:
-            margin = margin / 100.0
+        if ("%" in raw_margin_str and margin >= 1.0) or margin > 1.0:
+            margin = round(margin / 100.0, 4)
 
         def clean_tax_rate(col_idx, cost_val):
             if col_idx == -1 or col_idx >= len(row):
@@ -286,8 +338,8 @@ async def parse_excel_for_import(
             "offer_price_usd": offer_price_usd,
             "stock_quantity": clean_int(idx_stock, 0),
             "min_stock_level": clean_int(idx_min_stock, 5),
-            "category_id": clean_int(idx_category, None) if idx_category != -1 else None,
-            "provider_id": clean_int(idx_provider, None) if idx_provider != -1 else None,
+            "category_id": resolve_ref(idx_category, category_name_map, category_ids, row),
+            "provider_id": resolve_ref(idx_provider, provider_name_map, provider_ids, row),
             "is_public": clean_bool(idx_public, True),
             "apply_iva_web": clean_bool(idx_iva_web, True),
         }

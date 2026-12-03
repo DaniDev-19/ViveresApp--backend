@@ -740,8 +740,10 @@ async def export_inventory_report(
 
     products_data = []
     for prod in products:
-        margin_pct = f"{(prod.profit_margin or 0.30) * 100:.0f}%"
-        tax_pct = f"{(prod.tax_rate or 0.16) * 100:.0f}%"
+        margin_val = prod.profit_margin if prod.profit_margin is not None else 0.30
+        tax_val = prod.tax_rate if prod.tax_rate is not None else 0.16
+        margin_pct = f"{round(margin_val * 100, 2):g}%"
+        tax_pct = f"{round(tax_val * 100, 2):g}%"
         products_data.append({
             "id": prod.id,
             "barcode": prod.barcode or "N/A",

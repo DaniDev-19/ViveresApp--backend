@@ -294,6 +294,46 @@ class ProductController:
             "skipped_names": skipped_names,
             "message": msg,
         }
+
+    @staticmethod
+    async def bulk_category_provider_update(db: AsyncSession, bulk_in, user_id: int):
+        query = select(Product)
+        if bulk_in.scope == "category" and bulk_in.filter_category_id is not None:
+            query = query.where(Product.category_id == bulk_in.filter_category_id)
+        elif bulk_in.scope == "selective" and bulk_in.product_ids:
+            query = query.where(Product.id.in_(bulk_in.product_ids))
+        elif bulk_in.scope != "all":
+            return {"updated_count": 0, "message": "Ámbito de ajuste no válido"}
+
+        if not bulk_in.update_category and not bulk_in.update_provider:
+            return {"updated_count": 0, "message": "Selecciona al menos categoría o proveedor para actualizar."}
+
+        products = (await db.execute(query)).scalars().all()
+        if not products:
+            return {"updated_count": 0, "message": "No se encontraron productos para actualizar."}
+
+        updated_count = 0
+        for product in products:
+            if bulk_in.update_category:
+                product.category_id = bulk_in.category_id
+            if bulk_in.update_provider:
+                product.provider_id = bulk_in.provider_id
+            db.add(product)
+            updated_count += 1
+
+        await db.commit()
+        await AuditService.log_action(
+            db,
+            user_id,
+            "BULK_UPDATE",
+            "products",
+            f"Actualización masiva de categoría/proveedor en ámbito '{bulk_in.scope}'. Productos afectados: {updated_count}.",
+        )
+        return {
+            "success": True,
+            "updated_count": updated_count,
+            "message": f"Se actualizaron {updated_count} producto(s) exitosamente.",
+        }
         return product
 
     @staticmethod

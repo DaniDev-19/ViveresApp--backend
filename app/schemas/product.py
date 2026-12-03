@@ -95,6 +95,16 @@ class BulkDeleteProducts(BaseModel):
     product_ids: List[int] = Field(..., min_length=1)
 
 
+class BulkCategoryProviderUpdate(BaseModel):
+    scope: str = Field("selective", description="'all', 'category', o 'selective'")
+    filter_category_id: Optional[int] = None
+    product_ids: Optional[List[int]] = None
+    update_category: bool = False
+    category_id: Optional[int] = None
+    update_provider: bool = False
+    provider_id: Optional[int] = None
+
+
 class ProductResponse(ProductBase):
     id: int
     price_usd: float

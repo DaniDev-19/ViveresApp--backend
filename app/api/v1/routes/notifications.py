@@ -16,7 +16,25 @@ async def get_notifications(
     limit: int = 100,
     current_user: User = Depends(deps.get_current_active_user),
 ):
+    from sqlalchemy import func
+    from app.models.notification import Notification
+    from app.services.notification_service import NotificationService
+
+    total_res = await db.execute(select(func.count(Notification.id)))
+    if (total_res.scalar() or 0) == 0:
+        await NotificationService.sync_system_alerts(db)
     return await NotificationController.get_multi(db, skip=skip, limit=limit)
+
+
+@router.post("/sync")
+async def sync_notifications(
+    db: AsyncSession = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+):
+    from app.services.notification_service import NotificationService
+
+    created = await NotificationService.sync_system_alerts(db)
+    return {"success": True, "created": created}
 
 @router.put("/{notification_id}/read", response_model=NotificationResponse)
 @router.put("/{notification_id}", response_model=NotificationResponse)

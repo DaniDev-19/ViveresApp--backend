@@ -164,6 +164,22 @@ class SaleController:
                 raise ValueError(f"Stock insuficiente o producto {item.product_id} no encontrado")
 
             product.stock_quantity -= item.quantity
+            if product.stock_quantity == 0:
+                from app.services.notification_service import NotificationService
+                await NotificationService.create_notification(
+                    db,
+                    title="Producto Agotado",
+                    message=f"{product.name} se quedó sin existencia (0 unidades).",
+                    type="danger",
+                )
+            elif product.stock_quantity <= (product.min_stock_level or 0):
+                from app.services.notification_service import NotificationService
+                await NotificationService.create_notification(
+                    db,
+                    title="Stock Bajo",
+                    message=f"{product.name} quedó con stock bajo ({product.stock_quantity} u.).",
+                    type="warning",
+                )
 
             # Validar precio en servidor contra precio de catálogo o precio oferta oficial
             base_price = float(product.price_usd or 0.0)
