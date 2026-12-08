@@ -2,9 +2,31 @@ from fastapi import Request, status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import SQLAlchemyError
+from app.core.config import settings
 from app.core.logging_config import get_logger
 
 logger = get_logger("exceptions")
+
+
+def _get_cors_headers(request: Request) -> dict[str, str]:
+    """
+    Asegura que incluso las respuestas de error (500/400/422) incluyan cabeceras CORS
+    cuando el Origin está permitido, evitando que el navegador enmascare errores del servidor
+    como bloqueos CORS.
+    """
+    origin = request.headers.get("origin")
+    if not origin:
+        return {}
+
+    allowed = [str(o).rstrip("/") for o in settings.BACKEND_CORS_ORIGINS]
+    normalized_origin = origin.rstrip("/")
+    if "*" in allowed or normalized_origin in allowed:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+        }
+    return {}
 
 
 async def global_exception_handler(request: Request, exc: Exception):
@@ -18,6 +40,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={
             "detail": "Error interno del servidor. Por favor contacte al soporte."
         },
+        headers=_get_cors_headers(request),
     )
 
 
@@ -29,6 +52,7 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Error en la operación de base de datos."},
+        headers=_get_cors_headers(request),
     )
 
 
@@ -38,6 +62,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     Extrae mensajes personalizados de validadores y los retorna de manera amigable.
     """
     errors = exc.errors()
+    cors_headers = _get_cors_headers(request)
     
     # Intentar extraer el primer mensaje de error personalizado
     if errors and len(errors) > 0:
@@ -51,6 +76,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
                 return JSONResponse(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     content={"detail": "Debe seleccionar un cliente para realizar la venta"},
+                    headers=cors_headers,
                 )
         
         # Si el error tiene un mensaje personalizado (de un validador), usarlo
@@ -63,10 +89,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"detail": error_msg},
+                headers=cors_headers,
             )
     
     # Fallback al comportamiento por defecto
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": errors, "message": "Datos de entrada inválidos."},
+        headers=cors_headers,
     )
