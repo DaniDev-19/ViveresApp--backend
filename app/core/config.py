@@ -18,6 +18,12 @@ def normalize_async_database_url(url: str) -> tuple[str, dict[str, Any]]:
         return url, {}
 
     raw = url.strip()
+    if raw.startswith("psql "):
+        raw = raw[len("psql "):].strip()
+    if (raw.startswith("'") and raw.endswith("'")) or (
+        raw.startswith('"') and raw.endswith('"')
+    ):
+        raw = raw[1:-1].strip()
     if raw.startswith("postgres://"):
         raw = "postgresql+asyncpg://" + raw[len("postgres://"):]
     elif raw.startswith("postgresql://") and not raw.startswith("postgresql+"):
